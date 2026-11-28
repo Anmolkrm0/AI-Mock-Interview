@@ -15,7 +15,7 @@ import { useAsync } from "@/hooks/use-async";
 import { ApiError, errorMessage } from "@/lib/api";
 import { b2bApi } from "@/services/b2b";
 import { documentsApi } from "@/services/interviews";
-import type { B2BMe, Duration, Rigor, ScreeningOut } from "@/types/api";
+import type { B2BMe, Duration, RoleDetection, Rigor, ScreeningOut } from "@/types/api";
 
 const DURATIONS: Duration[] = [10, 20, 30, 45];
 const RIGORS: { value: Rigor; label: string }[] = [
@@ -24,32 +24,58 @@ const RIGORS: { value: Rigor; label: string }[] = [
   { value: "stress_test", label: "Tough" },
 ];
 
+const SELECT = "h-11 w-full rounded-md border border-line-strong bg-surface px-3";
+
 function CreateScreening({ me, onCreated }: { me: B2BMe; onCreated: (s: ScreeningOut) => void }) {
   const [orgId, setOrgId] = useState(me.orgs[0]?.id ?? "");
-  const [title, setTitle] = useState("");
-  const [role, setRole] = useState("");
   const [jdText, setJdText] = useState("");
   const [jdFile, setJdFile] = useState<File | null>(null);
+  // Set once the job description has been read; the role comes from it, not from a fixed list.
+  const [jd, setJd] = useState<{ id: string; roles: RoleDetection["roles"] } | null>(null);
+  const [role, setRole] = useState("");
+  const [title, setTitle] = useState("");
   const [duration, setDuration] = useState<Duration>(10);
   const [rigor, setRigor] = useState<Rigor>("standard");
   const [maxCandidates, setMaxCandidates] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"reading" | "creating" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const ready = orgId && title.trim().length >= 3 && role.trim().length >= 2 && (jdFile || jdText.trim().length >= 80);
+  const jdReady = Boolean(jdFile) || jdText.trim().length >= 80;
+  const ready = orgId && jd && role.trim().length >= 2;
+
+  function resetJd() {
+    setJd(null);
+    setRole("");
+  }
+
+  async function readJd() {
+    if (!jdReady) return;
+    setBusy("reading");
+    setError(null);
+    try {
+      const doc = await documentsApi.uploadJobDescription(jdFile ? { file: jdFile } : { text: jdText.trim() });
+      if (doc.parsing_status !== "parsed") throw new Error("We couldn't read that job description. Try pasting the text.");
+      const detected = await documentsApi.detectRoles(doc.id);
+      setJd({ id: doc.id, roles: detected.roles });
+      setRole(detected.default_role ?? detected.roles[0]?.title ?? "");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!ready) return;
-    setBusy(true);
+    if (!ready || !jd) return;
+    setBusy("creating");
     setError(null);
     try {
-      const jd = await documentsApi.uploadJobDescription(jdFile ? { file: jdFile } : { text: jdText.trim() });
-      if (jd.parsing_status !== "parsed") throw new Error("We couldn't read that job description. Try pasting the text.");
+      const jobRole = role.trim();
       const created = await b2bApi.createScreening({
         org_id: orgId,
-        title: title.trim(),
-        job_role: role.trim(),
+        title: title.trim() || `${jobRole}, first round`,
+        job_role: jobRole,
         job_description_document_id: jd.id,
         duration_minutes: duration,
         evaluation_rigor: rigor,
@@ -59,7 +85,7 @@ function CreateScreening({ me, onCreated }: { me: B2BMe; onCreated: (s: Screenin
     } catch (err) {
       setError(errorMessage(err));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -69,12 +95,7 @@ function CreateScreening({ me, onCreated }: { me: B2BMe; onCreated: (s: Screenin
       {me.orgs.length > 1 && (
         <div className="space-y-1.5">
           <Label htmlFor="org">Company</Label>
-          <select
-            id="org"
-            className="h-11 w-full rounded-md border border-line-strong bg-surface px-3"
-            value={orgId}
-            onChange={(e) => setOrgId(e.target.value)}
-          >
+          <select id="org" className={SELECT} value={orgId} onChange={(e) => setOrgId(e.target.value)}>
             {me.orgs.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.name}
@@ -83,62 +104,107 @@ function CreateScreening({ me, onCreated }: { me: B2BMe; onCreated: (s: Screenin
           </select>
         </div>
       )}
-      <div className="grid gap-5 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="title">Title shown to candidates</Label>
-          <Input id="title" placeholder="Backend Engineer, first round" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="role">Job role</Label>
-          <Input id="role" placeholder="Senior Backend Engineer" value={role} onChange={(e) => setRole(e.target.value)} maxLength={200} />
-        </div>
-      </div>
+
       <div className="space-y-1.5">
-        <Label htmlFor="jd">Job description</Label>
-        {jdFile ? (
+        <Label htmlFor="jd">1. Job description</Label>
+        {jd ? (
           <div className="flex items-center justify-between rounded-md border border-line px-4 py-3 text-sm">
-            <span className="truncate">{jdFile.name}</span>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setJdFile(null)}>
-              Remove
+            <span className="truncate">{jdFile ? jdFile.name : "Pasted job description"} · read</span>
+            <Button type="button" variant="ghost" size="sm" onClick={resetJd} disabled={busy !== null}>
+              Change
             </Button>
           </div>
         ) : (
           <>
-            <Textarea id="jd" placeholder="Paste the job description…" value={jdText} onChange={(e) => setJdText(e.target.value)} />
-            <FileDrop label="…or upload it" hint="PDF or Word, up to 5 MB" onFile={setJdFile} />
+            {jdFile ? (
+              <div className="flex items-center justify-between rounded-md border border-line px-4 py-3 text-sm">
+                <span className="truncate">{jdFile.name}</span>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setJdFile(null)}>
+                  Remove
+                </Button>
+              </div>
+            ) : (
+              <>
+                <Textarea id="jd" placeholder="Paste the job description…" value={jdText} onChange={(e) => setJdText(e.target.value)} />
+                <FileDrop label="…or upload it" hint="PDF or Word, up to 5 MB" onFile={setJdFile} />
+              </>
+            )}
+            <Button type="button" variant="secondary" onClick={readJd} loading={busy === "reading"} disabled={!jdReady}>
+              Read job description
+            </Button>
+            <p className="text-sm text-slate">We read the description and suggest the role to interview for.</p>
           </>
         )}
       </div>
-      <div className="grid gap-5 sm:grid-cols-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="duration">Length</Label>
-          <select id="duration" className="h-11 w-full rounded-md border border-line-strong bg-surface px-3" value={duration} onChange={(e) => setDuration(Number(e.target.value) as Duration)}>
-            {DURATIONS.map((d) => (
-              <option key={d} value={d}>
-                {d} minutes ({creditsFor(d)} credit{creditsFor(d) > 1 ? "s" : ""} per candidate)
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="rigor">Difficulty</Label>
-          <select id="rigor" className="h-11 w-full rounded-md border border-line-strong bg-surface px-3" value={rigor} onChange={(e) => setRigor(e.target.value as Rigor)}>
-            {RIGORS.map((r) => (
-              <option key={r.value} value={r.value}>
-                {r.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="max">Candidate limit (optional)</Label>
-          <Input id="max" type="number" min={1} max={10000} value={maxCandidates} onChange={(e) => setMaxCandidates(e.target.value)} />
-        </div>
-      </div>
+
+      {jd && (
+        <>
+          <div className="space-y-2">
+            <Label htmlFor="role">2. Role to interview for</Label>
+            {jd.roles.length > 1 && (
+              <div className="flex flex-wrap gap-2">
+                {jd.roles.map((r) => (
+                  <button
+                    key={r.title}
+                    type="button"
+                    onClick={() => setRole(r.title)}
+                    className={`rounded-full border px-3 py-1.5 text-sm ${role === r.title ? "border-ink bg-ink text-white" : "border-line-strong hover:border-ink"}`}
+                  >
+                    {r.title}
+                  </button>
+                ))}
+              </div>
+            )}
+            <Input id="role" value={role} onChange={(e) => setRole(e.target.value)} maxLength={200} placeholder="Role from the job description" />
+            <p className="text-sm text-slate">Pick a suggestion or edit it. The questions are built from this role and the job description.</p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="title">Title shown to candidates (optional)</Label>
+            <Input
+              id="title"
+              placeholder={role.trim() ? `${role.trim()}, first round` : ""}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={200}
+            />
+          </div>
+
+          <div className="grid gap-5 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="duration">Length</Label>
+              <select id="duration" className={SELECT} value={duration} onChange={(e) => setDuration(Number(e.target.value) as Duration)}>
+                {DURATIONS.map((d) => (
+                  <option key={d} value={d}>
+                    {d} minutes ({creditsFor(d)} credit{creditsFor(d) > 1 ? "s" : ""} per candidate)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="rigor">Difficulty</Label>
+              <select id="rigor" className={SELECT} value={rigor} onChange={(e) => setRigor(e.target.value as Rigor)}>
+                {RIGORS.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="max">Candidate limit (optional)</Label>
+              <Input id="max" type="number" min={1} max={10000} value={maxCandidates} onChange={(e) => setMaxCandidates(e.target.value)} />
+            </div>
+          </div>
+        </>
+      )}
+
       {error && <Notice tone="error">{error}</Notice>}
-      <Button type="submit" loading={busy} disabled={!ready}>
-        Create link
-      </Button>
+      {jd && (
+        <Button type="submit" loading={busy === "creating"} disabled={!ready || busy !== null}>
+          Create link
+        </Button>
+      )}
     </form>
   );
 }
