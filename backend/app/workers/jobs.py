@@ -27,7 +27,7 @@ from app.models import (
     StorageCleanupTask,
 )
 from app.providers.base import EvaluationProvider
-from app.services import recording_service, report_service
+from app.services import b2b_service, recording_service, report_service
 from app.services.interview_service import complete_interview, now_utc
 from app.storage.supabase_storage import StorageClient
 
@@ -329,6 +329,12 @@ async def tick(
     if hourly:
         async with sessionmaker() as db:
             await cleanup_unclaimed_guests(db, storage, settings)
+    if settings.b2b_enabled and housekeeping:
+        async with sessionmaker() as db:
+            await b2b_service.send_pending_invites(db, settings)
+        if hourly:
+            async with sessionmaker() as db:
+                await b2b_service.send_due_reminders(db, settings)
 
 
 async def worker_loop(

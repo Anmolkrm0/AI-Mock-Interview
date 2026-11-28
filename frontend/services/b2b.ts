@@ -8,10 +8,16 @@ import type {
   CandidateRow,
   CandidateStartOut,
   Duration,
+  InviteCreateResult,
+  Invoice,
+  OrgDetail,
+  OrgOrder,
   OrgOut,
+  OrgPackage,
   PublicScreening,
   Rigor,
   ScreeningDetail,
+  ScreeningInvite,
   ScreeningOut,
 } from "@/types/api";
 
@@ -32,6 +38,15 @@ export interface CandidateStartInput {
   phone?: string | null;
   consent: boolean;
   resume_document_id: string;
+  invite_token?: string | null;
+}
+
+export interface BillingDetailsInput {
+  name?: string;
+  legal_name?: string;
+  gstin?: string;
+  billing_address?: string;
+  billing_email?: string;
 }
 
 /** Public link for a screening, built from the current site's address. */
@@ -65,8 +80,9 @@ export const b2bApi = {
   },
 
   // Candidate
-  publicScreening(token: string) {
-    return api<PublicScreening>(`/b2b/apply/${encodeURIComponent(token)}`, { public: true });
+  publicScreening(token: string, inviteToken?: string | null) {
+    const q = inviteToken ? `?i=${encodeURIComponent(inviteToken)}` : "";
+    return api<PublicScreening>(`/b2b/apply/${encodeURIComponent(token)}${q}`, { public: true });
   },
   start(token: string, input: CandidateStartInput) {
     return api<CandidateStartOut>(`/b2b/apply/${encodeURIComponent(token)}/start`, {
@@ -74,6 +90,59 @@ export const b2bApi = {
       body: input,
       retries: 1,
     });
+  },
+
+  // Company (self-serve)
+  createOrg(name: string) {
+    return api<OrgDetail>("/b2b/orgs", { method: "POST", body: { name } });
+  },
+  org(id: string) {
+    return api<OrgDetail>(`/b2b/orgs/${id}`);
+  },
+  updateOrg(id: string, input: BillingDetailsInput) {
+    return api<OrgDetail>(`/b2b/orgs/${id}`, { method: "PATCH", body: input });
+  },
+  packages() {
+    return api<OrgPackage[]>("/b2b/packages");
+  },
+  createOrder(orgId: string, packageCode: string) {
+    return api<{ order_id: string; payment_session_id: string; mode: string }>(`/b2b/orgs/${orgId}/orders`, {
+      method: "POST",
+      body: { package_code: packageCode },
+    });
+  },
+  confirmOrder(orgId: string, orderId: string) {
+    return api<OrgOrder>(`/b2b/orgs/${orgId}/orders/${encodeURIComponent(orderId)}/confirm`, {
+      method: "POST",
+      retries: 2,
+    });
+  },
+  orders(orgId: string) {
+    return api<OrgOrder[]>(`/b2b/orgs/${orgId}/orders`);
+  },
+  invoice(orgId: string, orderId: string) {
+    return api<Invoice>(`/b2b/orgs/${orgId}/orders/${encodeURIComponent(orderId)}/invoice`);
+  },
+
+  // Invites
+  invites(screeningId: string) {
+    return api<ScreeningInvite[]>(`/b2b/screenings/${screeningId}/invites`);
+  },
+  createInvites(
+    screeningId: string,
+    people: { full_name: string; email: string }[],
+    expiresAt?: string | null,
+  ) {
+    return api<InviteCreateResult>(`/b2b/screenings/${screeningId}/invites`, {
+      method: "POST",
+      body: { people, expires_at: expiresAt ?? null },
+    });
+  },
+  resendInvite(id: string) {
+    return api<ScreeningInvite>(`/b2b/invites/${id}/resend`, { method: "POST" });
+  },
+  revokeInvite(id: string) {
+    return api<void>(`/b2b/invites/${id}`, { method: "DELETE" });
   },
 
   // Admin

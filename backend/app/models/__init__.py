@@ -24,6 +24,7 @@ from app.models.entities import (
     RecordingUpload,
     Report,
     Screening,
+    ScreeningInvite,
     StorageCleanupTask,
 )
 
@@ -53,5 +54,6 @@ __all__ = [
     "RecordingUpload",
     "Report",
     "Screening",
+    "ScreeningInvite",
     "StorageCleanupTask",
 ]

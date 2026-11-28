@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { LoadError, WakingNotice } from "@/components/common/states";
+import { InvitesPanel } from "@/components/hire/invites";
 import { HireShell, creditsFor } from "@/components/hire/shell";
 import { Button } from "@/components/ui/button";
 import { Badge, Notice, Skeleton } from "@/components/ui/feedback";
@@ -142,10 +143,12 @@ export default function ScreeningPage() {
           </Button>
         </div>
         <p className="mt-2 text-sm text-slate">
-          Send this link to candidates by email or WhatsApp. They don&apos;t need an account.
+          Anyone with this link can apply. To track each person and send reminders, invite them below instead. Candidates don&apos;t need an account.
           {data.max_candidates ? ` Limit: ${data.max_candidates} candidates.` : ""}
         </p>
       </div>
+
+      <InvitesPanel screeningId={id} open={data.status === "open"} />
 
       <div className="mt-8 flex items-center justify-between">
         <h2 className="text-lg font-semibold">

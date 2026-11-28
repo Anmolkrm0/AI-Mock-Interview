@@ -98,6 +98,26 @@ class Settings(BaseModel):
     # endpoint answers 404 and the practice app behaves exactly as before.
     b2b_enabled: bool = False
     b2b_candidate_starts_per_minute: int = 20
+    # Free credits for a company created by self-serve signup (once per HR account).
+    b2b_trial_credits: int = 2
+    # "Credits running low" email goes to owners when the balance falls to this or below.
+    b2b_low_credit_threshold: int = 3
+    # Invite reminders: first after this many hours, at most this many.
+    b2b_invite_reminder_hours: int = 48
+    b2b_invite_max_reminders: int = 2
+    b2b_max_invites_per_request: int = 200
+
+    # Transactional email (invites, reminders, low-credit notices). Brevo's free plan
+    # sends 300 emails a day from a verified sender address. With no key, nothing is
+    # emailed and HR shares each candidate's personal link instead.
+    brevo_api_key: str = ""
+    email_from: str = ""
+    email_from_name: str = "Mock Interview"
+
+    # Seller details printed on company invoices. Leave GSTIN empty if not registered.
+    seller_name: str = ""
+    seller_address: str = ""
+    seller_gstin: str = ""
 
     # Payments & Cashfree
     payments_enabled: bool = False

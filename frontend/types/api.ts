@@ -656,10 +656,89 @@ export interface PublicScreening {
   duration_minutes: number;
   is_open: boolean;
   closed_reason: string | null;
+  invite?: { full_name: string; email: string; expires_at: string | null; expired: boolean } | null;
 }
 
 export interface CandidateStartOut {
   candidate_id: string;
   interview_id: string;
   interview_status: InterviewStatus;
+}
+
+export interface OrgDetail {
+  id: string;
+  name: string;
+  role: "owner" | "member";
+  balance: number;
+  credits_granted: number;
+  credits_used: number;
+  legal_name: string | null;
+  gstin: string | null;
+  billing_address: string | null;
+  billing_email: string | null;
+  payments_enabled: boolean;
+  email_enabled: boolean;
+}
+
+export interface OrgPackage {
+  code: string;
+  name: string;
+  credits: number;
+  price_inr: number;
+  description: string;
+  popular: boolean;
+}
+
+export interface OrgOrder {
+  order_id: string;
+  package_code: string;
+  credits: number;
+  amount_inr: number;
+  status: "created" | "paid" | "failed" | "expired";
+  created_at: string;
+  paid_at: string | null;
+  invoice_number: string | null;
+}
+
+export interface Invoice {
+  invoice_number: string;
+  order_id: string;
+  paid_at: string;
+  seller_name: string;
+  seller_address: string;
+  seller_gstin: string | null;
+  buyer_name: string;
+  buyer_address: string | null;
+  buyer_gstin: string | null;
+  buyer_email: string | null;
+  description: string;
+  credits: number;
+  total_inr: number;
+  taxable_inr: number;
+  tax_lines: { label: string; amount_inr: number }[];
+  gst_registered: boolean;
+}
+
+export type InviteStatus = "invited" | "opened" | "started" | "completed" | "expired";
+
+export interface ScreeningInvite {
+  id: string;
+  full_name: string;
+  email: string;
+  status: InviteStatus;
+  email_status: "pending" | "sent" | "failed" | "not_configured";
+  link: string;
+  expires_at: string | null;
+  sent_at: string | null;
+  opened_at: string | null;
+  reminders_sent: number;
+  candidate_id: string | null;
+  created_at: string;
+}
+
+export interface InviteCreateResult {
+  created: number;
+  skipped: string[];
+  email_enabled: boolean;
+  invites: ScreeningInvite[];
 }

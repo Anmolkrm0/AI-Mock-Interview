@@ -421,6 +421,10 @@ class PaymentOrder(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False
     )
+    # Set for a company credit pack: the credits go to this organization, not the payer.
+    org_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     package_code: Mapped[str] = mapped_column(String(32), nullable=False)
     credits: Mapped[int] = mapped_column(Integer, nullable=False)
     amount_paise: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -528,6 +532,13 @@ class Organization(Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )
+    # Billing details printed on invoices (all optional).
+    legal_name: Mapped[str | None] = mapped_column(String(200))
+    gstin: Mapped[str | None] = mapped_column(String(15))
+    billing_address: Mapped[str | None] = mapped_column(Text)
+    billing_email: Mapped[str | None] = mapped_column(String(255))
+    # Set when the "credits running low" email goes out; cleared when credits are added.
+    low_credit_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 
@@ -554,12 +565,25 @@ class OrgCreditGrant(Base):
     """Credits added to an organization's wallet (positive) or corrected (negative)."""
 
     __tablename__ = "org_credit_grants"
-    __table_args__ = (Index("ix_org_credit_grants_org", "org_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_org_credit_grants_org", "org_id", "created_at"),
+        CheckConstraint("source in ('admin','purchase','trial')", name="ck_org_credit_grants_source"),
+        Index(
+            "uq_org_credit_grants_payment_order",
+            "payment_order_id",
+            unique=True,
+            postgresql_where=text("payment_order_id IS NOT NULL"),
+        ),
+    )
     id: Mapped[uuid.UUID] = _uuid_pk()
     org_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
     )
     credits: Mapped[int] = mapped_column(Integer, nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="admin", server_default=text("'admin'"))
+    payment_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("payment_orders.id", ondelete="SET NULL"), nullable=True
+    )
     note: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True
@@ -631,3 +655,38 @@ class Candidate(Base):
     hr_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
+
+
+class ScreeningInvite(Base):
+    """A personal invitation to one screening, sent by email or shared by HR."""
+
+    __tablename__ = "screening_invites"
+    __table_args__ = (
+        CheckConstraint(
+            "email_status in ('pending','sent','failed','not_configured')", name="ck_screening_invites_email_status"
+        ),
+        UniqueConstraint("screening_id", "email", name="uq_screening_invites_email"),
+        Index("ix_screening_invites_screening_created", "screening_id", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    screening_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("screenings.id", ondelete="CASCADE"), nullable=False
+    )
+    candidate_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("candidates.id", ondelete="SET NULL"), nullable=True
+    )
+    invited_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    full_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    token: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    email_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending", server_default=text("'pending'")
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminders_sent: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
+    last_reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created()

@@ -189,6 +189,13 @@ class CandidateReportOut(BaseModel):
 # ---------------------------------------------------------------- candidate (public link)
 
 
+class InvitePrefill(BaseModel):
+    full_name: str
+    email: str
+    expires_at: datetime | None = None
+    expired: bool = False
+
+
 class PublicScreeningOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     org_name: str
@@ -197,6 +204,8 @@ class PublicScreeningOut(BaseModel):
     duration_minutes: int
     is_open: bool
     closed_reason: str | None = None
+    # Present when the link was a personal invite (?i=...).
+    invite: InvitePrefill | None = None
 
 
 class CandidateStartIn(BaseModel):
@@ -205,6 +214,7 @@ class CandidateStartIn(BaseModel):
     phone: str | None = Field(default=None, max_length=32)
     consent: bool
     resume_document_id: uuid.UUID
+    invite_token: str | None = Field(default=None, max_length=64)
 
     @field_validator("full_name")
     @classmethod
@@ -238,3 +248,161 @@ class CandidateStartOut(BaseModel):
     candidate_id: uuid.UUID
     interview_id: uuid.UUID
     interview_status: str
+
+
+# ---------------------------------------------------------------- self-serve companies
+
+
+class OrgSignupIn(BaseModel):
+    name: str = Field(min_length=2, max_length=200)
+
+    @field_validator("name")
+    @classmethod
+    def _clean(cls, v: str) -> str:
+        return _one_line(v)
+
+
+_GSTIN = re.compile(r"^[0-9]{2}[A-Z0-9]{10}[0-9A-Z]{3}$")
+
+
+class OrgBillingIn(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=200)
+    legal_name: str | None = Field(default=None, max_length=200)
+    gstin: str | None = Field(default=None, max_length=15)
+    billing_address: str | None = Field(default=None, max_length=1000)
+    billing_email: str | None = None
+
+    @field_validator("name", "legal_name")
+    @classmethod
+    def _line(cls, v: str | None) -> str | None:
+        return _one_line(v) if v is not None else None
+
+    @field_validator("gstin")
+    @classmethod
+    def _gstin(cls, v: str | None) -> str | None:
+        v = (v or "").strip().upper()
+        if not v:
+            return ""
+        if not _GSTIN.match(v):
+            raise ValueError("Enter a valid 15-character GSTIN, or leave it empty.")
+        return v
+
+    @field_validator("billing_email")
+    @classmethod
+    def _email(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        return clean_email(v) if v else ""
+
+
+class OrgDetailOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    role: str
+    balance: int
+    credits_granted: int
+    credits_used: int
+    legal_name: str | None
+    gstin: str | None
+    billing_address: str | None
+    billing_email: str | None
+    payments_enabled: bool
+    email_enabled: bool
+
+
+class OrgPackageOut(BaseModel):
+    code: str
+    name: str
+    credits: int
+    price_inr: int
+    description: str
+    popular: bool = False
+
+
+class OrgOrderCreateIn(BaseModel):
+    package_code: str = Field(max_length=32)
+
+
+class OrgOrderCreateOut(BaseModel):
+    order_id: str
+    payment_session_id: str
+    mode: str
+
+
+class OrgOrderOut(BaseModel):
+    order_id: str
+    package_code: str
+    credits: int
+    amount_inr: float
+    status: str
+    created_at: datetime
+    paid_at: datetime | None
+    invoice_number: str | None
+
+
+class TaxLine(BaseModel):
+    label: str
+    amount_inr: float
+
+
+class InvoiceOut(BaseModel):
+    invoice_number: str
+    order_id: str
+    paid_at: datetime
+    seller_name: str
+    seller_address: str
+    seller_gstin: str | None
+    buyer_name: str
+    buyer_address: str | None
+    buyer_gstin: str | None
+    buyer_email: str | None
+    description: str
+    credits: int
+    total_inr: float
+    taxable_inr: float
+    tax_lines: list[TaxLine]
+    gst_registered: bool
+
+
+# ---------------------------------------------------------------- invites
+
+
+class InvitePerson(BaseModel):
+    full_name: str = Field(min_length=1, max_length=200)
+    email: str
+
+    @field_validator("full_name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        return _one_line(v)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        return clean_email(v)
+
+
+class InviteCreateIn(BaseModel):
+    people: list[InvitePerson] = Field(min_length=1, max_length=500)
+    expires_at: datetime | None = None
+
+
+class InviteOut(BaseModel):
+    id: uuid.UUID
+    full_name: str
+    email: str
+    status: Literal["invited", "opened", "started", "completed", "expired"]
+    email_status: str
+    link: str
+    expires_at: datetime | None
+    sent_at: datetime | None
+    opened_at: datetime | None
+    reminders_sent: int
+    candidate_id: uuid.UUID | None
+    created_at: datetime
+
+
+class InviteCreateOut(BaseModel):
+    created: int
+    skipped: list[str]
+    email_enabled: bool
+    invites: list[InviteOut]

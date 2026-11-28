@@ -209,6 +209,46 @@ function CreateScreening({ me, onCreated }: { me: B2BMe; onCreated: (s: Screenin
   );
 }
 
+function CreateCompany({ email, onCreated }: { email: string; onCreated: () => void }) {
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (name.trim().length < 2) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await b2bApi.createOrg(name.trim());
+      onCreated();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="mt-8 max-w-xl space-y-4 rounded-xl border border-line bg-surface p-6">
+      <div>
+        <h2 className="text-lg font-semibold">Set up your company</h2>
+        <p className="mt-1 text-sm text-slate">
+          You&apos;re signed in as {email}. Create your company to start sending interview links. New companies get free
+          trial credits to try it out.
+        </p>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="company">Company name</Label>
+        <Input id="company" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} placeholder="Your company" />
+      </div>
+      {error && <Notice tone="error">{error}</Notice>}
+      <Button type="submit" loading={busy} disabled={name.trim().length < 2}>
+        Create company
+      </Button>
+    </form>
+  );
+}
+
 export default function HirePage() {
   const router = useRouter();
   const me = useAsync(() => b2bApi.me(), []);
@@ -258,17 +298,17 @@ export default function HirePage() {
       </div>
 
       {data.orgs.length === 0 ? (
-        <Notice className="mt-8" title="Your company isn't set up yet">
-          {`You're signed in as ${data.email}. To use hiring links, contact us and we'll add your company and credits.`}{" "}
-          <Link href="/contact">Contact us</Link>
-        </Notice>
+        <CreateCompany email={data.email} onCreated={() => { me.reload(); list.reload(); }} />
       ) : (
         <>
           <div className="mt-6 flex flex-wrap gap-3">
             {data.orgs.map((o) => (
-              <div key={o.id} className="rounded-lg border border-line bg-surface px-4 py-3 text-sm">
+              <div key={o.id} className="flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-2.5 text-sm">
                 <span className="font-medium">{o.name}</span>
-                <span className="ml-3 text-slate">{o.balance} credits left</span>
+                <span className={o.balance <= 3 ? "font-medium text-signal" : "text-slate"}>{o.balance} credits left</span>
+                <Link href={`/hire/billing?org=${o.id}`} className="font-medium underline underline-offset-4">
+                  Add credits
+                </Link>
               </div>
             ))}
           </div>

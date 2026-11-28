@@ -1,7 +1,7 @@
 "use client";
 
 import { Briefcase, CheckCircle2, Clock, Mic } from "lucide-react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 
 import { Wordmark } from "@/components/common/site-header-client";
@@ -46,11 +46,17 @@ function CandidateShell({ children }: { children: React.ReactNode }) {
 
 export default function ApplyPage() {
   const { token } = useParams<{ token: string }>();
+  const inviteToken = useSearchParams().get("i");
   const router = useRouter();
-  const { data: screening, error, loading, slow, reload } = useAsync(() => b2bApi.publicScreening(token), [token]);
+  const { data: screening, error, loading, slow, reload } = useAsync(
+    () => b2bApi.publicScreening(token, inviteToken),
+    [token, inviteToken],
+  );
+  const invite = screening?.invite ?? null;
 
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
+  // null = not typed yet, so a personal invite's name shows until the candidate edits it.
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const [typedEmail, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [resume, setResume] = useState<File | null>(null);
   const [consent, setConsent] = useState(false);
@@ -59,6 +65,10 @@ export default function ApplyPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [alreadyTaken, setAlreadyTaken] = useState(false);
   const turnstileRef = useRef<TurnstileRef>(null);
+
+  // A personal invite fills in the candidate's name and fixes their email.
+  const fullName = typedName ?? invite?.full_name ?? "";
+  const email = invite ? invite.email : typedEmail;
 
   const busy = step !== "form";
   const hasSiteKey = Boolean(env.turnstileSiteKey);
@@ -100,6 +110,7 @@ export default function ApplyPage() {
         phone: phone.trim() || null,
         consent: true,
         resume_document_id: doc.id,
+        invite_token: invite ? inviteToken : null,
       });
 
       setStep("preparing");
@@ -154,6 +165,12 @@ export default function ApplyPage() {
           <Mic className="size-4" /> Voice interview, in your browser
         </span>
       </div>
+      {invite?.expires_at && !invite.expired && (
+        <p className="mt-3 text-sm font-medium text-wait">
+          Please complete by{" "}
+          {new Date(invite.expires_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+        </p>
+      )}
 
       {alreadyTaken ? (
         <Notice tone="success" title="You've already completed this interview" className="mt-8">
@@ -163,6 +180,10 @@ export default function ApplyPage() {
       ) : !screening.is_open ? (
         <Notice tone="warning" title="This interview isn't accepting candidates" className="mt-8">
           {screening.closed_reason ?? "Please contact the recruiter."}
+        </Notice>
+      ) : invite?.expired ? (
+        <Notice tone="warning" title="The deadline for this interview has passed" className="mt-8">
+          Please contact the recruiter at {screening.org_name} if you&apos;d still like to take it.
         </Notice>
       ) : (
         <>
@@ -191,7 +212,7 @@ export default function ApplyPage() {
                   id="full_name"
                   autoComplete="name"
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  onChange={(e) => setTypedName(e.target.value)}
                   disabled={busy}
                   maxLength={200}
                   required
@@ -206,6 +227,7 @@ export default function ApplyPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   disabled={busy}
+                  readOnly={Boolean(invite)}
                   aria-invalid={email.length > 0 && !emailValid}
                   required
                 />

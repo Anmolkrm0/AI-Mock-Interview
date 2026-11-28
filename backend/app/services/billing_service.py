@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.errors import Conflict, Forbidden, NotFound, PaymentRequired, ValidationFailed
-from app.models import CreditLedger, Interview, PaymentOrder
+from app.models import CreditLedger, Interview, OrgCreditGrant, Organization, PaymentOrder
 
 logger = logging.getLogger(__name__)
 
@@ -321,6 +321,29 @@ async def credit_paid_order(
             select(CreditLedger.id).where(CreditLedger.payment_order_id == order.id)
         )
     ).scalar_one_or_none()
+    if order.org_id is not None:
+        # A company credit pack: credit the organization's wallet, never the payer.
+        existing_grant = (
+            await db.execute(select(OrgCreditGrant.id).where(OrgCreditGrant.payment_order_id == order.id))
+        ).scalar_one_or_none()
+        if not existing_grant:
+            db.add(
+                OrgCreditGrant(
+                    id=uuid.uuid4(),
+                    org_id=order.org_id,
+                    credits=order.credits,
+                    source="purchase",
+                    payment_order_id=order.id,
+                    note=f"Package {order.package_code} ({order.credits} credits)",
+                    created_by=order.user_id,
+                )
+            )
+            org = await db.get(Organization, order.org_id)
+            if org is not None:
+                org.low_credit_notified_at = None
+        await db.commit()
+        return await get_balance(db, order.user_id)
+
     if not existing_credit:
         ledger_entry = CreditLedger(
             id=uuid.uuid4(),

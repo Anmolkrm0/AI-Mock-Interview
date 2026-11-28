@@ -2,8 +2,9 @@
 
 Three audiences, one router (all under /api/v1/b2b, all 404 while B2B_ENABLED is off):
 * admins: create organizations, add HR members, add credits;
-* HR members (verified email listed in org_members): create screenings, review candidates;
-* candidates: read a public screening by its token and start their interview.
+* HR members (verified email listed in org_members): create their own company, buy
+  credit packs, create screenings, invite candidates, review candidates;
+* candidates: read a public screening (or personal invite) and start their interview.
 """
 
 from __future__ import annotations
@@ -11,15 +12,26 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Response
 from sqlalchemy import func, select
 
 from app.api.deps import DB, AdminUser, CurrentUser, Providers, SettingsDep, _is_email_verified
 from app.api.v1.interviews import _score_to_label
-from app.core.errors import Forbidden, NotFound
+from app.core.errors import Forbidden, NotFound, ValidationFailed
 from app.core.rate_limit import rate_limiter
 from app.core.security import AuthenticatedUser
-from app.models import Candidate, Interview, OrgCreditGrant, Organization, OrgMember, Report, Screening
+from app.db.session import get_sessionmaker
+from app.models import (
+    Candidate,
+    Interview,
+    OrgCreditGrant,
+    Organization,
+    OrgMember,
+    PaymentOrder,
+    Report,
+    Screening,
+    ScreeningInvite,
+)
 from app.schemas.b2b import (
     B2BMeOut,
     CandidateReportOut,
@@ -27,7 +39,19 @@ from app.schemas.b2b import (
     CandidateStartIn,
     CandidateStartOut,
     CandidateUpdate,
+    InviteCreateIn,
+    InviteCreateOut,
+    InviteOut,
+    InvitePrefill,
+    InvoiceOut,
     MyOrgOut,
+    OrgBillingIn,
+    OrgDetailOut,
+    OrgOrderCreateIn,
+    OrgOrderCreateOut,
+    OrgOrderOut,
+    OrgPackageOut,
+    OrgSignupIn,
     OrgCreateIn,
     OrgCreditIn,
     OrgMemberIn,
@@ -38,10 +62,11 @@ from app.schemas.b2b import (
     ScreeningDetail,
     ScreeningOut,
     ScreeningUpdate,
+    TaxLine,
     TranscriptTurn,
 )
 from app.schemas.report import ReportOut
-from app.services import b2b_service, interview_service
+from app.services import b2b_service, billing_service, email_service, interview_service
 from app.services.billing_service import calculate_interview_cost
 
 
@@ -201,6 +226,8 @@ async def admin_add_credits(org_id: uuid.UUID, body: OrgCreditIn, admin: AdminUs
     db.add(
         OrgCreditGrant(id=uuid.uuid4(), org_id=org.id, credits=body.credits, note=body.note, created_by=admin.id)
     )
+    if body.credits > 0:
+        org.low_credit_notified_at = None
     await db.commit()
     return await _org_out(db, org)
 
@@ -368,11 +395,23 @@ async def hr_candidate_report(candidate_id: uuid.UUID, user: HRUser, db: DB) -> 
 
 
 @router.get("/apply/{token}", response_model=PublicScreeningOut)
-async def public_screening(token: str, db: DB) -> PublicScreeningOut:
+async def public_screening(token: str, db: DB, i: str | None = None) -> PublicScreeningOut:
     rate_limiter.check(f"b2b_view:{token}", 120)
     screening, org = await b2b_service.get_public_screening(db, token)
     counts = await b2b_service.candidate_counts(db, [screening.id])
     reason = b2b_service.closed_reason(screening, counts.get(screening.id, (0, 0))[0], org)
+    prefill = None
+    invite = await b2b_service.get_invite_for_screening(db, screening, i)
+    if invite is not None:
+        if invite.opened_at is None:
+            invite.opened_at = b2b_service.now_utc()
+            await db.commit()
+        prefill = InvitePrefill(
+            full_name=invite.full_name,
+            email=invite.email,
+            expires_at=invite.expires_at,
+            expired=b2b_service.invite_expired(invite),
+        )
     return PublicScreeningOut(
         org_name=org.name,
         title=screening.title,
@@ -380,6 +419,7 @@ async def public_screening(token: str, db: DB) -> PublicScreeningOut:
         duration_minutes=screening.duration_minutes,
         is_open=reason is None,
         closed_reason=reason,
+        invite=prefill,
     )
 
 
@@ -392,6 +432,7 @@ async def candidate_start(
     settings: SettingsDep,
     providers: Providers,
     response: Response,
+    background: BackgroundTasks,
 ) -> CandidateStartOut:
     if not providers.live.is_configured() or not providers.text.is_configured():
         from app.providers.base import not_configured
@@ -407,7 +448,316 @@ async def candidate_start(
         email=body.email,
         phone=body.phone,
         resume_document_id=body.resume_document_id,
+        invite_token=body.invite_token,
     )
     if not created:
         response.status_code = 200
+    else:
+        screening = await db.get(Screening, candidate.screening_id)
+        if screening is not None:
+            background.add_task(_notify_low_credit, settings, screening.org_id)
     return CandidateStartOut(candidate_id=candidate.id, interview_id=interview.id, interview_status=interview.status)
+
+
+async def _notify_low_credit(settings, org_id: uuid.UUID) -> None:
+    try:
+        async with get_sessionmaker()() as db:
+            await b2b_service.maybe_notify_low_credit(db, settings, org_id)
+    except Exception:  # pragma: no cover - a notice must never break a candidate start
+        import logging
+
+        logging.getLogger(__name__).exception("low_credit_notice_failed")
+
+
+async def _send_pending_invites(settings) -> None:
+    try:
+        async with get_sessionmaker()() as db:
+            await b2b_service.send_pending_invites(db, settings)
+    except Exception:  # pragma: no cover
+        import logging
+
+        logging.getLogger(__name__).exception("invite_send_failed")
+
+
+# ---------------------------------------------------------------- self-serve companies
+
+
+async def _org_detail(db, org: Organization, role: str, settings) -> OrgDetailOut:
+    granted, used = await b2b_service.org_credit_totals(db, org.id)
+    return OrgDetailOut(
+        id=org.id,
+        name=org.name,
+        role=role,
+        balance=granted - used,
+        credits_granted=granted,
+        credits_used=used,
+        legal_name=org.legal_name,
+        gstin=org.gstin,
+        billing_address=org.billing_address,
+        billing_email=org.billing_email,
+        payments_enabled=settings.payments_enabled,
+        email_enabled=email_service.is_configured(settings),
+    )
+
+
+async def _role(db, org_id: uuid.UUID, email: str) -> str:
+    return (
+        await db.execute(select(OrgMember.role).where(OrgMember.org_id == org_id, OrgMember.email == email))
+    ).scalar_one()
+
+
+@router.post("/orgs", response_model=OrgDetailOut, status_code=201)
+async def hr_create_org(body: OrgSignupIn, user: HRUser, db: DB, settings: SettingsDep) -> OrgDetailOut:
+    rate_limiter.check(f"b2b_org_create:{user.id}", 3)
+    org = await b2b_service.create_self_serve_org(
+        db, user_id=user.id, email=_email_of(user), name=body.name, settings=settings
+    )
+    return await _org_detail(db, org, "owner", settings)
+
+
+@router.get("/orgs/{org_id}", response_model=OrgDetailOut)
+async def hr_get_org(org_id: uuid.UUID, user: HRUser, db: DB, settings: SettingsDep) -> OrgDetailOut:
+    email = _email_of(user)
+    org = await b2b_service.require_member(db, email, org_id)
+    return await _org_detail(db, org, await _role(db, org_id, email), settings)
+
+
+@router.patch("/orgs/{org_id}", response_model=OrgDetailOut)
+async def hr_update_org(
+    org_id: uuid.UUID, body: OrgBillingIn, user: HRUser, db: DB, settings: SettingsDep
+) -> OrgDetailOut:
+    email = _email_of(user)
+    org = await b2b_service.require_owner(db, email, org_id)
+    if body.name is not None:
+        org.name = body.name
+    if body.legal_name is not None:
+        org.legal_name = body.legal_name or None
+    if body.gstin is not None:
+        org.gstin = body.gstin or None
+    if body.billing_address is not None:
+        org.billing_address = body.billing_address.strip() or None
+    if body.billing_email is not None:
+        org.billing_email = body.billing_email or None
+    await db.commit()
+    return await _org_detail(db, org, "owner", settings)
+
+
+@router.get("/packages", response_model=list[OrgPackageOut])
+async def hr_packages(_: HRUser) -> list[OrgPackageOut]:
+    return [OrgPackageOut(**{k: p[k] for k in OrgPackageOut.model_fields if k in p}) for p in b2b_service.ORG_PACKAGES]
+
+
+def _order_out(o: PaymentOrder) -> OrgOrderOut:
+    return OrgOrderOut(
+        order_id=o.cf_order_id,
+        package_code=o.package_code,
+        credits=o.credits,
+        amount_inr=o.amount_paise / 100,
+        status=o.status,
+        created_at=o.created_at,
+        paid_at=o.paid_at if o.status == "paid" else None,
+        invoice_number=b2b_service.invoice_number(o) if o.status == "paid" else None,
+    )
+
+
+@router.post("/orgs/{org_id}/orders", response_model=OrgOrderCreateOut, status_code=201)
+async def hr_create_order(
+    org_id: uuid.UUID, body: OrgOrderCreateIn, user: HRUser, db: DB, settings: SettingsDep
+) -> OrgOrderCreateOut:
+    org = await b2b_service.require_member(db, _email_of(user), org_id)
+    if not settings.payments_enabled:
+        raise Forbidden("Online payments aren't switched on yet. Contact us to add credits.", code="PAYMENTS_DISABLED")
+    pkg = b2b_service.ORG_PACKAGE_BY_CODE.get(body.package_code)
+    if pkg is None:
+        raise ValidationFailed("Unknown credit pack.", code="UNKNOWN_PACKAGE")
+    rate_limiter.check(f"b2b_order:{user.id}", 10)
+    order_id = f"order_{uuid.uuid4().hex[:16]}"
+    cf = await billing_service.create_cashfree_order(
+        settings,
+        order_id=order_id,
+        amount_inr=pkg["price_inr"],
+        customer_id=str(user.id),
+        customer_email=org.billing_email or _email_of(user),
+        return_url=f"{settings.frontend_url.rstrip('/')}/hire/billing/return?org={org.id}&order_id={order_id}",
+        notify_url=f"{settings.backend_url.rstrip('/')}/api/v1/billing/cashfree/webhook",
+    )
+    db.add(
+        PaymentOrder(
+            id=uuid.uuid4(),
+            user_id=user.id,
+            org_id=org.id,
+            package_code=pkg["code"],
+            credits=pkg["credits"],
+            amount_paise=pkg["amount_paise"],
+            currency="INR",
+            cf_order_id=order_id,
+            status="created",
+        )
+    )
+    await db.commit()
+    return OrgOrderCreateOut(
+        order_id=order_id, payment_session_id=str(cf.get("payment_session_id", "")), mode=settings.cashfree_env
+    )
+
+
+async def _org_order(db, org_id: uuid.UUID, order_id: str) -> PaymentOrder:
+    order = (
+        await db.execute(
+            select(PaymentOrder).where(PaymentOrder.org_id == org_id, PaymentOrder.cf_order_id == order_id)
+        )
+    ).scalar_one_or_none()
+    if order is None:
+        raise NotFound("Order not found.", code="ORDER_NOT_FOUND")
+    return order
+
+
+@router.post("/orgs/{org_id}/orders/{order_id}/confirm", response_model=OrgOrderOut)
+async def hr_confirm_order(
+    org_id: uuid.UUID, order_id: str, user: HRUser, db: DB, settings: SettingsDep
+) -> OrgOrderOut:
+    await b2b_service.require_member(db, _email_of(user), org_id)
+    order = await _org_order(db, org_id, order_id)
+    if order.status != "paid":
+        cf = await billing_service.get_cashfree_order(settings, order_id=order_id)
+        status = str(cf.get("order_status", "")).upper()
+        if abs(float(cf.get("order_amount", 0)) - order.amount_paise / 100) > 0.01:
+            raise ValidationFailed("The paid amount doesn't match this pack.", code="PAYMENT_AMOUNT_MISMATCH")
+        if status == "PAID":
+            await billing_service.credit_paid_order(db, order=order)
+        elif status in ("FAILED", "EXPIRED"):
+            order.status = status.lower()
+            await db.commit()
+    await db.refresh(order)
+    return _order_out(order)
+
+
+@router.get("/orgs/{org_id}/orders", response_model=list[OrgOrderOut])
+async def hr_list_orders(org_id: uuid.UUID, user: HRUser, db: DB) -> list[OrgOrderOut]:
+    await b2b_service.require_member(db, _email_of(user), org_id)
+    orders = (
+        await db.execute(
+            select(PaymentOrder)
+            .where(PaymentOrder.org_id == org_id, PaymentOrder.status.in_(("paid", "created")))
+            .order_by(PaymentOrder.created_at.desc())
+            .limit(100)
+        )
+    ).scalars().all()
+    return [_order_out(o) for o in orders]
+
+
+@router.get("/orgs/{org_id}/orders/{order_id}/invoice", response_model=InvoiceOut)
+async def hr_invoice(org_id: uuid.UUID, order_id: str, user: HRUser, db: DB, settings: SettingsDep) -> InvoiceOut:
+    org = await b2b_service.require_member(db, _email_of(user), org_id)
+    order = await _org_order(db, org_id, order_id)
+    if order.status != "paid" or order.paid_at is None:
+        raise NotFound("An invoice is available once the payment is complete.", code="INVOICE_NOT_READY")
+    tax = b2b_service.tax_breakdown(order.amount_paise, settings.seller_gstin, org.gstin)
+    pkg = b2b_service.ORG_PACKAGE_BY_CODE.get(order.package_code, {"name": order.package_code})
+    return InvoiceOut(
+        invoice_number=b2b_service.invoice_number(order),
+        order_id=order.cf_order_id,
+        paid_at=order.paid_at,
+        seller_name=settings.seller_name or "Mock Interview",
+        seller_address=settings.seller_address,
+        seller_gstin=settings.seller_gstin or None,
+        buyer_name=org.legal_name or org.name,
+        buyer_address=org.billing_address,
+        buyer_gstin=org.gstin,
+        buyer_email=org.billing_email,
+        description=f"AI interview credits: {pkg['name']} ({order.credits} credits)",
+        credits=order.credits,
+        total_inr=order.amount_paise / 100,
+        taxable_inr=tax["taxable_paise"] / 100,
+        tax_lines=[TaxLine(label=line["label"], amount_inr=line["paise"] / 100) for line in tax["lines"]],
+        gst_registered=tax["gst_registered"],
+    )
+
+
+# ---------------------------------------------------------------- invites
+
+
+def _invite_out(settings, screening: Screening, inv: ScreeningInvite, interview: Interview | None) -> InviteOut:
+    return InviteOut(
+        id=inv.id,
+        full_name=inv.full_name,
+        email=inv.email,
+        status=b2b_service.invite_status(inv, interview),
+        email_status=inv.email_status,
+        link=b2b_service.invite_link(settings, screening, inv),
+        expires_at=inv.expires_at,
+        sent_at=inv.sent_at,
+        opened_at=inv.opened_at,
+        reminders_sent=inv.reminders_sent,
+        candidate_id=inv.candidate_id,
+        created_at=inv.created_at,
+    )
+
+
+@router.get("/screenings/{screening_id}/invites", response_model=list[InviteOut])
+async def hr_list_invites(screening_id: uuid.UUID, user: HRUser, db: DB, settings: SettingsDep) -> list[InviteOut]:
+    screening = await b2b_service.get_member_screening(db, _email_of(user), screening_id)
+    return [_invite_out(settings, screening, i, iv) for i, iv in await b2b_service.invite_rows(db, screening.id)]
+
+
+@router.post("/screenings/{screening_id}/invites", response_model=InviteCreateOut, status_code=201)
+async def hr_create_invites(
+    screening_id: uuid.UUID,
+    body: InviteCreateIn,
+    user: HRUser,
+    db: DB,
+    settings: SettingsDep,
+    background: BackgroundTasks,
+) -> InviteCreateOut:
+    screening = await b2b_service.get_member_screening(db, _email_of(user), screening_id)
+    if len(body.people) > settings.b2b_max_invites_per_request:
+        raise ValidationFailed(
+            f"Invite up to {settings.b2b_max_invites_per_request} people at a time.", code="TOO_MANY_INVITES"
+        )
+    if screening.status != "open":
+        raise Forbidden("Reopen this screening before inviting candidates.", code="SCREENING_CLOSED")
+    rate_limiter.check(f"b2b_invite:{user.id}", 20)
+    created, skipped = await b2b_service.create_invites(
+        db,
+        screening=screening,
+        invited_by=user.id,
+        people=[(p.full_name, p.email) for p in body.people],
+        expires_at=body.expires_at,
+    )
+    if created:
+        background.add_task(_send_pending_invites, settings)
+    return InviteCreateOut(
+        created=len(created),
+        skipped=skipped,
+        email_enabled=email_service.is_configured(settings),
+        invites=[_invite_out(settings, screening, i, None) for i in created],
+    )
+
+
+async def _member_invite(db, email: str, invite_id: uuid.UUID) -> tuple[ScreeningInvite, Screening]:
+    invite = await db.get(ScreeningInvite, invite_id)
+    if invite is None:
+        raise NotFound("Invite not found.", code="INVITE_NOT_FOUND")
+    screening = await b2b_service.get_member_screening(db, email, invite.screening_id)
+    return invite, screening
+
+
+@router.post("/invites/{invite_id}/resend", response_model=InviteOut)
+async def hr_resend_invite(invite_id: uuid.UUID, user: HRUser, db: DB, settings: SettingsDep) -> InviteOut:
+    invite, screening = await _member_invite(db, _email_of(user), invite_id)
+    if invite.candidate_id is not None:
+        raise ValidationFailed("This candidate has already started.", code="INVITE_USED")
+    if not email_service.is_configured(settings):
+        raise Forbidden("Email isn't set up yet. Copy the link and send it yourself.", code="EMAIL_NOT_CONFIGURED")
+    rate_limiter.check(f"b2b_resend:{invite.id}", 3)
+    await b2b_service.send_invite_email(db, settings, invite)
+    return _invite_out(settings, screening, invite, None)
+
+
+@router.delete("/invites/{invite_id}", status_code=204)
+async def hr_revoke_invite(invite_id: uuid.UUID, user: HRUser, db: DB) -> Response:
+    invite, _ = await _member_invite(db, _email_of(user), invite_id)
+    if invite.candidate_id is not None:
+        raise ValidationFailed("This candidate has already started, so the invite can't be withdrawn.", code="INVITE_USED")
+    await db.delete(invite)
+    await db.commit()
+    return Response(status_code=204)
