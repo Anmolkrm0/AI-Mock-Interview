@@ -476,6 +476,9 @@ async def _apply_event(
         return
     if kind == "answer_retake":
         assert question is not None
+        if interview.kind == "screening":
+            # Employer screenings are one take per answer, like a real interview.
+            raise Conflict("Retakes aren't available in this interview.", code="RETAKE_NOT_ALLOWED")
         if question.status != "answered":
             raise Conflict("Only an answered question can be retaken.", code="RETAKE_NOT_ALLOWED")
         question.status = "retaking"

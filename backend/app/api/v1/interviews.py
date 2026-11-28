@@ -115,7 +115,11 @@ async def list_interviews(
         await db.execute(
             select(func.count())
             .select_from(Interview)
-            .where(Interview.user_id == user.id, Interview.status != "cancelled")
+            .where(
+                Interview.user_id == user.id,
+                Interview.status != "cancelled",
+                Interview.kind == "practice",
+            )
         )
     ).scalar_one()
     rows = (
@@ -127,7 +131,11 @@ async def list_interviews(
                 Report.evidence_sufficiency,
             )
             .outerjoin(Report, Report.interview_id == Interview.id)
-            .where(Interview.user_id == user.id, Interview.status != "cancelled")
+            .where(
+                Interview.user_id == user.id,
+                Interview.status != "cancelled",
+                Interview.kind == "practice",
+            )
             .order_by(Interview.created_at.desc())
             .limit(limit)
             .offset(offset)
@@ -323,6 +331,9 @@ def _score_to_label(score: float | None) -> str | None:
 @router.get("/{interview_id}/report", response_model=ReportOut)
 async def get_report(interview_id: uuid.UUID, user: CurrentUser, db: DB) -> ReportOut:
     interview = await get_owned_interview(db, user.id, interview_id)
+    if interview.kind == "screening":
+        # Screening reports belong to the employer; the candidate sees a thank-you page.
+        raise NotFound("No report exists for this interview yet.", code="REPORT_NOT_FOUND")
     report = (
         await db.execute(select(Report).where(Report.interview_id == interview.id))
     ).scalar_one_or_none()
