@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import (
     admin,
+    b2b,
     billing,
     contact,
     documents,
@@ -100,6 +101,7 @@ def create_app() -> FastAPI:
     api.include_router(users.router)
     api.include_router(billing.router)
     api.include_router(contact.router)
+    api.include_router(b2b.router)
     app.include_router(api)
 
     @app.get("/", include_in_schema=False)

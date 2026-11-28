@@ -60,6 +60,7 @@ class InterviewOut(BaseModel):
     duration_minutes: int
     evaluation_rigor: str
     recording_mode: str
+    kind: str = "practice"
     status: str
     failure_stage: str | None
     failure_code: str | None

@@ -203,6 +203,7 @@ export function Controls({
   inputMode,
   canSkip,
   canRetake,
+  showRetake = true,
   onToggleText,
   onSkip,
   onRetake,
@@ -211,6 +212,8 @@ export function Controls({
   inputMode: "voice" | "text";
   canSkip: boolean;
   canRetake: boolean;
+  /** Hidden in employer screenings, where each answer gets one attempt. */
+  showRetake?: boolean;
   onToggleText: () => void;
   onSkip: () => void;
   onRetake: () => void;
@@ -221,9 +224,11 @@ export function Controls({
         {inputMode === "text" ? <Mic /> : <Keyboard />}
         {inputMode === "text" ? "Answer by voice" : "Type an answer"}
       </Button>
-      <Button variant="secondary" onClick={onRetake} disabled={disabled || !canRetake}>
-        <RotateCcw /> Retake answer
-      </Button>
+      {showRetake && (
+        <Button variant="secondary" onClick={onRetake} disabled={disabled || !canRetake}>
+          <RotateCcw /> Retake answer
+        </Button>
+      )}
       <Button variant="secondary" onClick={onSkip} disabled={disabled || !canSkip}>
         <SkipForward /> Skip question
       </Button>

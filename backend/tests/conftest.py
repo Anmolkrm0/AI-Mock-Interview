@@ -103,6 +103,11 @@ def migrated_db() -> str:
 
 
 TABLES = [
+    "candidates",
+    "screenings",
+    "org_credit_grants",
+    "org_members",
+    "organizations",
     "guest_interview_stats",
     "contact_messages",
     "credit_ledger",

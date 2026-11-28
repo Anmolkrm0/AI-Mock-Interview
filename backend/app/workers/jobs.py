@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.models import (
+    Candidate,
     CreditLedger,
     Document,
     GuestConversion,
@@ -191,6 +192,7 @@ async def cleanup_unclaimed_guests(
     """Delete anonymous profiles older than 48 hours that were never converted."""
     cutoff = now_utc() - timedelta(hours=48)
     converted_subquery = select(GuestConversion.guest_user_id)
+    candidate_profiles = select(Candidate.user_id).where(Candidate.user_id.is_not(None))
     profiles = list(
         (
             await db.execute(
@@ -199,6 +201,8 @@ async def cleanup_unclaimed_guests(
                     Profile.is_anonymous.is_(True),
                     Profile.created_at < cutoff,
                     Profile.id.not_in(converted_subquery),
+                    # Candidates of employer screenings keep their interview and report.
+                    Profile.id.not_in(candidate_profiles),
                 )
                 .limit(50)
                 .with_for_update(skip_locked=True)

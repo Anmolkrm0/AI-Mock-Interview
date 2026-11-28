@@ -1,0 +1,244 @@
+"use client";
+
+import { Plus, Users } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import { LoadError, WakingNotice } from "@/components/common/states";
+import { HireShell, creditsFor } from "@/components/hire/shell";
+import { FileDrop } from "@/components/interview/file-drop";
+import { Button } from "@/components/ui/button";
+import { Badge, Notice, Skeleton } from "@/components/ui/feedback";
+import { Input, Label, Textarea } from "@/components/ui/field";
+import { useAsync } from "@/hooks/use-async";
+import { ApiError, errorMessage } from "@/lib/api";
+import { b2bApi } from "@/services/b2b";
+import { documentsApi } from "@/services/interviews";
+import type { B2BMe, Duration, Rigor, ScreeningOut } from "@/types/api";
+
+const DURATIONS: Duration[] = [10, 20, 30, 45];
+const RIGORS: { value: Rigor; label: string }[] = [
+  { value: "standard", label: "Standard" },
+  { value: "target_bar", label: "Hiring bar" },
+  { value: "stress_test", label: "Tough" },
+];
+
+function CreateScreening({ me, onCreated }: { me: B2BMe; onCreated: (s: ScreeningOut) => void }) {
+  const [orgId, setOrgId] = useState(me.orgs[0]?.id ?? "");
+  const [title, setTitle] = useState("");
+  const [role, setRole] = useState("");
+  const [jdText, setJdText] = useState("");
+  const [jdFile, setJdFile] = useState<File | null>(null);
+  const [duration, setDuration] = useState<Duration>(10);
+  const [rigor, setRigor] = useState<Rigor>("standard");
+  const [maxCandidates, setMaxCandidates] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const ready = orgId && title.trim().length >= 3 && role.trim().length >= 2 && (jdFile || jdText.trim().length >= 80);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ready) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const jd = await documentsApi.uploadJobDescription(jdFile ? { file: jdFile } : { text: jdText.trim() });
+      if (jd.parsing_status !== "parsed") throw new Error("We couldn't read that job description. Try pasting the text.");
+      const created = await b2bApi.createScreening({
+        org_id: orgId,
+        title: title.trim(),
+        job_role: role.trim(),
+        job_description_document_id: jd.id,
+        duration_minutes: duration,
+        evaluation_rigor: rigor,
+        max_candidates: maxCandidates ? Number(maxCandidates) : null,
+      });
+      onCreated(created);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="mt-6 space-y-5 rounded-xl border border-line bg-surface p-6">
+      <h2 className="text-lg font-semibold">New screening link</h2>
+      {me.orgs.length > 1 && (
+        <div className="space-y-1.5">
+          <Label htmlFor="org">Company</Label>
+          <select
+            id="org"
+            className="h-11 w-full rounded-md border border-line-strong bg-surface px-3"
+            value={orgId}
+            onChange={(e) => setOrgId(e.target.value)}
+          >
+            {me.orgs.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <div className="grid gap-5 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="title">Title shown to candidates</Label>
+          <Input id="title" placeholder="Backend Engineer, first round" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="role">Job role</Label>
+          <Input id="role" placeholder="Senior Backend Engineer" value={role} onChange={(e) => setRole(e.target.value)} maxLength={200} />
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="jd">Job description</Label>
+        {jdFile ? (
+          <div className="flex items-center justify-between rounded-md border border-line px-4 py-3 text-sm">
+            <span className="truncate">{jdFile.name}</span>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setJdFile(null)}>
+              Remove
+            </Button>
+          </div>
+        ) : (
+          <>
+            <Textarea id="jd" placeholder="Paste the job description…" value={jdText} onChange={(e) => setJdText(e.target.value)} />
+            <FileDrop label="…or upload it" hint="PDF or Word, up to 5 MB" onFile={setJdFile} />
+          </>
+        )}
+      </div>
+      <div className="grid gap-5 sm:grid-cols-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="duration">Length</Label>
+          <select id="duration" className="h-11 w-full rounded-md border border-line-strong bg-surface px-3" value={duration} onChange={(e) => setDuration(Number(e.target.value) as Duration)}>
+            {DURATIONS.map((d) => (
+              <option key={d} value={d}>
+                {d} minutes ({creditsFor(d)} credit{creditsFor(d) > 1 ? "s" : ""} per candidate)
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="rigor">Difficulty</Label>
+          <select id="rigor" className="h-11 w-full rounded-md border border-line-strong bg-surface px-3" value={rigor} onChange={(e) => setRigor(e.target.value as Rigor)}>
+            {RIGORS.map((r) => (
+              <option key={r.value} value={r.value}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="max">Candidate limit (optional)</Label>
+          <Input id="max" type="number" min={1} max={10000} value={maxCandidates} onChange={(e) => setMaxCandidates(e.target.value)} />
+        </div>
+      </div>
+      {error && <Notice tone="error">{error}</Notice>}
+      <Button type="submit" loading={busy} disabled={!ready}>
+        Create link
+      </Button>
+    </form>
+  );
+}
+
+export default function HirePage() {
+  const router = useRouter();
+  const me = useAsync(() => b2bApi.me(), []);
+  const list = useAsync(() => b2bApi.listScreenings(), []);
+  const [creating, setCreating] = useState(false);
+
+  if (me.loading || list.loading) {
+    return (
+      <HireShell>
+        {(me.slow || list.slow) && <WakingNotice />}
+        <Skeleton className="h-10 w-1/2" />
+        <Skeleton className="mt-6 h-48 w-full" />
+      </HireShell>
+    );
+  }
+  const err = me.error ?? list.error;
+  if (err) {
+    return (
+      <HireShell>
+        {err instanceof ApiError && err.status === 404 ? (
+          <Notice title="Hiring links aren&apos;t available yet">This feature isn&apos;t switched on for this site.</Notice>
+        ) : err instanceof ApiError && err.status === 403 ? (
+          <Notice tone="warning" title="Verify your email first">
+            Sign in with a verified work email to use hiring links.
+          </Notice>
+        ) : (
+          <LoadError error={err} onRetry={() => { me.reload(); list.reload(); }} />
+        )}
+      </HireShell>
+    );
+  }
+  const data = me.data!;
+  const screenings = list.data ?? [];
+
+  return (
+    <HireShell>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight">Hiring</h1>
+          <p className="mt-1 text-slate">Share a link. Candidates take an AI first-round interview, and you review the results here.</p>
+        </div>
+        {data.orgs.length > 0 && !creating && (
+          <Button onClick={() => setCreating(true)}>
+            <Plus /> New screening link
+          </Button>
+        )}
+      </div>
+
+      {data.orgs.length === 0 ? (
+        <Notice className="mt-8" title="Your company isn't set up yet">
+          {`You're signed in as ${data.email}. To use hiring links, contact us and we'll add your company and credits.`}{" "}
+          <Link href="/contact">Contact us</Link>
+        </Notice>
+      ) : (
+        <>
+          <div className="mt-6 flex flex-wrap gap-3">
+            {data.orgs.map((o) => (
+              <div key={o.id} className="rounded-lg border border-line bg-surface px-4 py-3 text-sm">
+                <span className="font-medium">{o.name}</span>
+                <span className="ml-3 text-slate">{o.balance} credits left</span>
+              </div>
+            ))}
+          </div>
+
+          {creating && (
+            <CreateScreening me={data} onCreated={(s) => router.push(`/hire/${s.id}`)} />
+          )}
+
+          <div className="mt-8 overflow-hidden rounded-xl border border-line bg-surface">
+            {screenings.length === 0 ? (
+              <p className="p-6 text-slate">No screening links yet. Create one to get started.</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {screenings.map((s) => (
+                  <li key={s.id}>
+                    <Link href={`/hire/${s.id}`} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-paper">
+                      <div className="min-w-0">
+                        <p className="font-medium">{s.title}</p>
+                        <p className="text-sm text-slate">
+                          {s.org_name} · {s.job_role} · {s.duration_minutes} min
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3 text-sm">
+                        <span className="inline-flex items-center gap-1 text-slate">
+                          <Users className="size-4" /> {s.candidates_completed}/{s.candidates_total} done
+                        </span>
+                        <Badge tone={s.status === "open" ? "go" : "neutral"}>{s.status === "open" ? "Open" : "Closed"}</Badge>
+                      </div>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+    </HireShell>
+  );
+}

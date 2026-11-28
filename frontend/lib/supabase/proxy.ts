@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { env } from "@/lib/env";
 
-const PROTECTED = ["/dashboard", "/interview", "/settings", "/admin"];
+const PROTECTED = ["/dashboard", "/interview", "/settings", "/admin", "/hire"];
 const AUTH_PAGES = ["/login", "/signup"];
 
 /**
@@ -44,9 +44,9 @@ export async function updateSession(request: NextRequest) {
   }
 
   // Anonymous sessions: may open /interview/* only.
-  // /dashboard, /settings and /admin require a non-anonymous session.
+  // /dashboard, /settings, /admin and /hire require a non-anonymous session.
   if (signedIn && isAnonymous) {
-    const requiresRegistered = ["/dashboard", "/settings", "/admin"];
+    const requiresRegistered = ["/dashboard", "/settings", "/admin", "/hire"];
     if (requiresRegistered.some((p) => path === p || path.startsWith(`${p}/`))) {
       const url = request.nextUrl.clone();
       url.pathname = "/signup";

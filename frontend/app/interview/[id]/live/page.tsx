@@ -82,7 +82,7 @@ export default function LivePage() {
   useEffect(() => {
     if (!detail) return;
     if (FINISHED.has(detail.status) || (detail.status === "failed" && detail.failure_stage === "evaluation")) {
-      router.replace(`/interview/${id}/processing`);
+      router.replace(detail.kind === "screening" ? "/apply/done" : `/interview/${id}/processing`);
     }
   }, [detail, id, router]);
 
@@ -475,7 +475,7 @@ function InterviewRoom({ detail }: { detail: InterviewDetail }) {
     releaseMedia();
     if (reason === "time_expired") toast.info("Time's up. Your interview has been saved.");
     track("interview_completed", { reason });
-    router.push(`/interview/${detail.id}/processing`);
+    router.push(detail.kind === "screening" ? "/apply/done" : `/interview/${detail.id}/processing`);
   }
 
   async function endInterview() {
@@ -483,14 +483,15 @@ function InterviewRoom({ detail }: { detail: InterviewDetail }) {
     if (conductorRef.current) await conductorRef.current.finish("user_ended");
     else {
       await interviewsApi.complete(detail.id, "user_ended").catch(() => undefined);
-      router.push(`/interview/${detail.id}/processing`);
+      router.push(detail.kind === "screening" ? "/apply/done" : `/interview/${detail.id}/processing`);
     }
   }
 
   const live = snap.phase === "live";
   const current = snap.currentIndex !== null ? snap.questions[snap.currentIndex] : undefined;
   const canSkip = Boolean(current && current.status !== "answered");
-  const canRetake = Boolean(current && (snap.currentHasAnswer || current.status === "answered"));
+  const isScreening = detail.kind === "screening";
+  const canRetake = !isScreening && Boolean(current && (snap.currentHasAnswer || current.status === "answered"));
 
   if (!joined) {
     return (
@@ -506,7 +507,11 @@ function InterviewRoom({ detail }: { detail: InterviewDetail }) {
         <div className="mt-8 space-y-5 rounded-lg border border-line bg-surface p-6">
           <ul className="space-y-3 text-[15px]">
             <li>Find a quiet place. Answer out loud as you would in a real interview.</li>
-            <li>You can type an answer, skip a question, or retake an answer at any time.</li>
+            <li>
+              {isScreening
+                ? "You can type an answer or skip a question. Each answer gets one attempt."
+                : "You can type an answer, skip a question, or retake an answer at any time."}
+            </li>
             <li>
               Follow-ups count: if the interviewer asks a follow-up, your response directly enriches your answer and counts toward your final evaluation.
             </li>
@@ -665,6 +670,7 @@ function InterviewRoom({ detail }: { detail: InterviewDetail }) {
               inputMode={snap.inputMode}
               canSkip={canSkip}
               canRetake={canRetake}
+              showRetake={!isScreening}
               onToggleText={() => {
                 if (!streamsRef.current.mic && snap.inputMode === "text") {
                   toast.warning("Microphone is unavailable for this session. Please type your answers.");

@@ -94,6 +94,11 @@ class Settings(BaseModel):
     allow_video_recording: bool = False
     turnstile_secret_key: str = ""
 
+    # B2B screening links for employers. Off by default: with it off, every /b2b
+    # endpoint answers 404 and the practice app behaves exactly as before.
+    b2b_enabled: bool = False
+    b2b_candidate_starts_per_minute: int = 20
+
     # Payments & Cashfree
     payments_enabled: bool = False
     cashfree_app_id: str = ""

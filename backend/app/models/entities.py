@@ -119,6 +119,7 @@ class Interview(Base):
             "status in (" + ",".join(f"'{s}'" for s in INTERVIEW_STATUSES) + ")",
             name="ck_interviews_status",
         ),
+        CheckConstraint("kind in ('practice','screening')", name="ck_interviews_kind"),
         UniqueConstraint("user_id", "idempotency_key", name="uq_interviews_user_idem"),
         Index("ix_interviews_user_created", "user_id", "created_at"),
         Index("ix_interviews_status", "status"),
@@ -141,6 +142,11 @@ class Interview(Base):
         Boolean, nullable=False, default=False, server_default=text("false")
     )
     guest_ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    # "practice": a candidate's own mock interview. "screening": a B2B first round taken
+    # through an employer's link (see Screening / Candidate); billed to the organization.
+    kind: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="practice", server_default=text("'practice'")
+    )
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="created")
     failure_stage: Mapped[str | None] = mapped_column(String(32))
     failure_code: Mapped[str | None] = mapped_column(String(64))
@@ -508,3 +514,120 @@ class GuestInterviewStat(Base):
     questions_answered: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     overall_score: Mapped[float | None] = mapped_column(Float)
     archived_at: Mapped[datetime] = _created()
+
+
+# ---------------------------------------------------------------- B2B screening
+
+
+class Organization(Base):
+    """An employer account. Created by an admin; HR members sign in with their own accounts."""
+
+    __tablename__ = "organizations"
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+
+class OrgMember(Base):
+    """Membership is keyed by verified email so an admin can add HRs before they sign up."""
+
+    __tablename__ = "org_members"
+    __table_args__ = (
+        CheckConstraint("role in ('owner','member')", name="ck_org_members_role"),
+        UniqueConstraint("org_id", "email", name="uq_org_members_email"),
+        Index("ix_org_members_email", "email"),
+    )
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False, default="member")
+    created_at: Mapped[datetime] = _created()
+
+
+class OrgCreditGrant(Base):
+    """Credits added to an organization's wallet (positive) or corrected (negative)."""
+
+    __tablename__ = "org_credit_grants"
+    __table_args__ = (Index("ix_org_credit_grants_org", "org_id", "created_at"),)
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    credits: Mapped[int] = mapped_column(Integer, nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = _created()
+
+
+class Screening(Base):
+    """One job opening with a shareable link that candidates use to take the AI first round."""
+
+    __tablename__ = "screenings"
+    __table_args__ = (
+        CheckConstraint("duration_minutes in (10,20,30,45)", name="ck_screenings_duration"),
+        CheckConstraint(
+            "evaluation_rigor in ('standard','target_bar','stress_test')", name="ck_screenings_rigor"
+        ),
+        CheckConstraint("status in ('open','closed')", name="ck_screenings_status"),
+        Index("ix_screenings_org_created", "org_id", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    job_role: Mapped[str] = mapped_column(String(200), nullable=False)
+    duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    evaluation_rigor: Mapped[str] = mapped_column(String(16), nullable=False)
+    # A private copy of the parsed job description, so it outlives document retention.
+    jd_text: Mapped[str] = mapped_column(Text, nullable=False)
+    jd_extracted: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    public_token: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    max_candidates: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+
+class Candidate(Base):
+    """A person who opened a screening link. Owns (through user_id) the screening interview."""
+
+    __tablename__ = "candidates"
+    __table_args__ = (
+        CheckConstraint(
+            "decision in ('pending','shortlisted','rejected')", name="ck_candidates_decision"
+        ),
+        UniqueConstraint("screening_id", "email", name="uq_candidates_screening_email"),
+        Index("ix_candidates_screening_created", "screening_id", "created_at"),
+        Index("ix_candidates_user", "user_id"),
+    )
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    screening_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("screenings.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    interview_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("interviews.id", ondelete="SET NULL"), nullable=True, unique=True
+    )
+    full_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(32))
+    consent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decision: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    hr_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()

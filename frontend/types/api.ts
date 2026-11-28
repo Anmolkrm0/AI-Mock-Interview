@@ -82,6 +82,8 @@ export interface InterviewOut {
   duration_minutes: Duration;
   evaluation_rigor: Rigor;
   recording_mode: RecordingMode;
+  /** "screening" = an employer's first-round interview taken through a hiring link. */
+  kind?: "practice" | "screening";
   status: InterviewStatus;
   failure_stage: string | null;
   failure_code: string | null;
@@ -575,4 +577,89 @@ export interface AdminGuestSummaryOut {
   archived: number;
   by_label: GuestLabelCount[];
   daily: GuestDailyCount[];
+}
+
+// ---------------------------------------------------------------- B2B screening links
+
+export type CandidateDecision = "pending" | "shortlisted" | "rejected";
+
+export interface OrgOut {
+  id: string;
+  name: string;
+  is_active: boolean;
+  created_at: string;
+  members: { email: string; role: "owner" | "member" }[];
+  credits_granted: number;
+  credits_used: number;
+  balance: number;
+  screenings: number;
+  candidates: number;
+}
+
+export interface B2BMe {
+  email: string;
+  orgs: { id: string; name: string; role: "owner" | "member"; balance: number }[];
+}
+
+export interface ScreeningOut {
+  id: string;
+  org_id: string;
+  org_name: string;
+  title: string;
+  job_role: string;
+  duration_minutes: Duration;
+  evaluation_rigor: Rigor;
+  public_token: string;
+  status: "open" | "closed";
+  expires_at: string | null;
+  max_candidates: number | null;
+  created_at: string;
+  credits_per_candidate: number;
+  candidates_total: number;
+  candidates_completed: number;
+}
+
+export interface CandidateRow {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  decision: CandidateDecision;
+  hr_note: string | null;
+  created_at: string;
+  interview_id: string | null;
+  interview_status: InterviewStatus | null;
+  report_status: "pending" | "completed" | "failed" | null;
+  overall_score: number | null;
+  overall_label: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface ScreeningDetail extends ScreeningOut {
+  candidates: CandidateRow[];
+}
+
+export interface CandidateReport {
+  candidate: CandidateRow;
+  screening_id: string;
+  screening_title: string;
+  job_role: string;
+  report: ReportOut | null;
+  transcript: { role: string; text: string }[];
+}
+
+export interface PublicScreening {
+  org_name: string;
+  title: string;
+  job_role: string;
+  duration_minutes: number;
+  is_open: boolean;
+  closed_reason: string | null;
+}
+
+export interface CandidateStartOut {
+  candidate_id: string;
+  interview_id: string;
+  interview_status: InterviewStatus;
 }
