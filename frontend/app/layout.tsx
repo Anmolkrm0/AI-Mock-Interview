@@ -65,6 +65,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             window.dataLayer = window.dataLayer || [];
             function gtag(){dataLayer.push(arguments);}
             gtag('js', new Date());
+            // Keep the owner's own visits out of Analytics: admin pages, and any browser
+            // where an admin has signed in (flag set by the app header).
+            try {
+              if (localStorage.getItem('ai_mock_internal') === '1' || /^\/(admin|hire\/admin)(\/|$)/.test(location.pathname)) {
+                window['ga-disable-G-VT5Z48EW7P'] = true;
+              }
+            } catch (e) {}
 
             gtag('config', 'G-VT5Z48EW7P');
           `}

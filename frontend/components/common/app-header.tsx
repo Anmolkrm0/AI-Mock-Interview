@@ -48,6 +48,49 @@ export function AppHeader() {
     };
   }, []);
 
+  const [isHR, setIsHR] = useState(() => {
+    try {
+      return typeof window !== "undefined" && sessionStorage.getItem("ai_mock_is_hr") === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  // Admins' own visits are kept out of Google Analytics from now on in this browser.
+  useEffect(() => {
+    if (!isAdmin) return;
+    try {
+      localStorage.setItem("ai_mock_internal", "1");
+      (window as unknown as Record<string, unknown>)["ga-disable-G-VT5Z48EW7P"] = true;
+    } catch {}
+  }, [isAdmin]);
+
+  // Show "Hiring" to people who belong to a hiring company (the endpoint 404s when hiring is off).
+  useEffect(() => {
+    let active = true;
+    if (!hasSession || isAnonymous) return;
+    try {
+      if (sessionStorage.getItem("ai_mock_is_hr") !== null) return;
+    } catch {}
+    api<{ orgs: unknown[] }>("/b2b/me", { retries: 0 })
+      .then((data) => {
+        if (!active) return;
+        const hr = (data?.orgs?.length ?? 0) > 0;
+        setIsHR(hr);
+        try {
+          sessionStorage.setItem("ai_mock_is_hr", hr ? "true" : "false");
+        } catch {}
+      })
+      .catch(() => {
+        try {
+          sessionStorage.setItem("ai_mock_is_hr", "false");
+        } catch {}
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasSession, isAnonymous]);
+
   useEffect(() => {
     let active = true;
     if (!hasSession || isAnonymous) return;
@@ -98,14 +141,18 @@ export function AppHeader() {
     };
   }, [hasSession, isAnonymous, pathname]);
 
-  const links = isAdmin
-    ? [...baseLinks, { href: "/admin", label: "Admin" }]
-    : baseLinks;
+  const showHiring = isHR || isAdmin || pathname.startsWith("/hire");
+  const links = [
+    ...baseLinks,
+    ...(showHiring ? [{ href: "/hire", label: "Hiring" }] : []),
+    ...(isAdmin ? [{ href: "/admin", label: "Admin" }] : []),
+  ];
 
   async function signOut() {
     setSigningOut(true);
     try {
       sessionStorage.removeItem("ai_mock_is_admin");
+      sessionStorage.removeItem("ai_mock_is_hr");
     } catch {}
     await getSupabaseBrowser().auth.signOut();
     router.replace("/login");

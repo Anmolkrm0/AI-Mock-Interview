@@ -298,7 +298,7 @@ export default function HirePage() {
       </div>
 
       {data.orgs.length === 0 ? (
-        <CreateCompany email={data.email} onCreated={() => { me.reload(); list.reload(); }} />
+        <CreateCompany email={data.email} onCreated={() => { try { sessionStorage.removeItem("ai_mock_is_hr"); } catch {} me.reload(); list.reload(); }} />
       ) : (
         <>
           <div className="mt-6 flex flex-wrap gap-3">
