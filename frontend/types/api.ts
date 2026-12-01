@@ -594,6 +594,8 @@ export interface OrgOut {
   balance: number;
   screenings: number;
   candidates: number;
+  welcome_email?: "sent" | "failed" | "not_configured" | null;
+  welcome_link?: string | null;
 }
 
 export interface B2BMe {

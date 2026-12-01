@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+from urllib.parse import quote
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -730,3 +731,21 @@ async def invite_rows(
         )
     ).all()
     return [(i, iv) for i, iv in rows]
+
+
+# ---------------------------------------------------------------- HR welcome emails
+
+
+def hr_links(settings: Settings, email: str) -> tuple[str, str]:
+    base = settings.frontend_url.rstrip("/")
+    q = f"?next={quote('/hire', safe='')}&email={quote(email, safe='')}"
+    return f"{base}/signup{q}", f"{base}/login{q}"
+
+
+async def send_hr_welcome(settings: Settings, *, org_name: str, email: str, role: str) -> str:
+    """Email a newly added HR member a link to create their account (or sign in)."""
+    signup_link, login_link = hr_links(settings, email)
+    subject, body = email_service.hr_welcome_email(
+        org_name=org_name, role=role, email=email, signup_link=signup_link, login_link=login_link
+    )
+    return await email_service.send_email(settings, to_email=email, to_name=None, subject=subject, html_body=body)

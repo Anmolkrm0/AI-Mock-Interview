@@ -308,3 +308,40 @@ async def test_low_credit_email_once_until_topped_up(client, b2b_on, email_on, m
         assert org.low_credit_notified_at is not None
         # Already notified: no second email.
         assert await b2b_service.maybe_notify_low_credit(db, get_settings(), org.id) is False
+
+
+async def test_admin_added_hr_gets_welcome_email(client, b2b_on, email_on, monkeypatch) -> None:
+    monkeypatch.setattr(get_settings(), "admin_emails", ["admin@example.com"])
+    ah = h(uuid.uuid4(), email="admin@example.com", email_verified=True)
+    r = await client.post(
+        "/api/v1/b2b/admin/orgs", headers=ah, json={"name": "Acme Hiring", "owner_email": "Priya@Acme.example"}
+    )
+    assert r.status_code == 201, r.text
+    org = r.json()
+    assert org["welcome_email"] == "sent"
+    assert "/signup?next=%2Fhire&email=priya%40acme.example" in org["welcome_link"]
+    assert email_on[-1]["to"] == "priya@acme.example"
+    assert "Acme Hiring" in email_on[-1]["subject"] and org["welcome_link"].replace("&", "&amp;") in email_on[-1]["html"]
+
+    # Adding a teammate emails them too; re-adding an existing member doesn't.
+    r = await client.post(
+        f"/api/v1/b2b/admin/orgs/{org['id']}/members", headers=ah, json={"email": "ravi@acme.example"}
+    )
+    assert r.json()["welcome_email"] == "sent" and email_on[-1]["to"] == "ravi@acme.example"
+    sent_before = len(email_on)
+    r = await client.post(
+        f"/api/v1/b2b/admin/orgs/{org['id']}/members", headers=ah, json={"email": "ravi@acme.example"}
+    )
+    assert r.json()["welcome_email"] is None and len(email_on) == sent_before
+
+    # Resend on request.
+    r = await client.post(f"/api/v1/b2b/admin/orgs/{org['id']}/members/ravi@acme.example/welcome", headers=ah)
+    assert r.status_code == 200 and r.json()["welcome_email"] == "sent"
+
+
+async def test_welcome_without_email_setup_returns_link(client, b2b_on, monkeypatch) -> None:
+    monkeypatch.setattr(get_settings(), "admin_emails", ["admin@example.com"])
+    ah = h(uuid.uuid4(), email="admin@example.com", email_verified=True)
+    r = await client.post("/api/v1/b2b/admin/orgs", headers=ah, json={"name": "Beta Co", "owner_email": "hr@beta.example"})
+    assert r.status_code == 201
+    assert r.json()["welcome_email"] == "not_configured" and "/signup?" in r.json()["welcome_link"]

@@ -126,3 +126,16 @@ def low_credit_email(*, org_name: str, balance: int, billing_link: str) -> tuple
 <p>When credits run out, candidates who open your screening links can't start their interview. Add credits to keep your screenings open.</p>
 {_button(billing_link, "Add credits")}"""
     return subject, _layout(subject, body)
+
+
+def hr_welcome_email(*, org_name: str, role: str, email: str, signup_link: str, login_link: str) -> tuple[str, str]:
+    e = html.escape
+    subject = f"You've been added to {org_name} on Mock Interview"
+    role_text = "the owner" if role == "owner" else "a team member"
+    body = f"""<p>Hi,</p>
+<p>You've been added as {role_text} of <strong>{e(org_name)}</strong> on Mock Interview, so you can screen candidates with an AI first-round interview.</p>
+<p>Create your account with <strong>{e(email)}</strong>, this email address, and confirm it. Your company dashboard opens straight after.</p>
+{_button(signup_link, "Create your account")}
+<p>Already have an account with this email? <a href="{e(login_link, quote=True)}">Sign in here</a>.</p>
+<p>Once you're in, you can create a screening link from a job description, invite candidates by email, and review each candidate's scored report and transcript.</p>"""
+    return subject, _layout(subject, body)

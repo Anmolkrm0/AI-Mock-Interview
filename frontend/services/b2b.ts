@@ -158,6 +158,9 @@ export const b2bApi = {
   adminRemoveMember(orgId: string, email: string) {
     return api<OrgOut>(`/b2b/admin/orgs/${orgId}/members/${encodeURIComponent(email)}`, { method: "DELETE" });
   },
+  adminResendWelcome(orgId: string, email: string) {
+    return api<OrgOut>(`/b2b/admin/orgs/${orgId}/members/${encodeURIComponent(email)}/welcome`, { method: "POST" });
+  },
   adminAddCredits(orgId: string, credits: number, note?: string) {
     return api<OrgOut>(`/b2b/admin/orgs/${orgId}/credits`, { method: "POST", body: { credits, note } });
   },

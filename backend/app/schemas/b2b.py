@@ -86,6 +86,10 @@ class OrgOut(BaseModel):
     balance: int
     screenings: int
     candidates: int
+    # Set on a create/add-member/resend response: whether the welcome email went out
+    # ("sent", "failed" or "not_configured"), and the sign-up link to share by hand.
+    welcome_email: str | None = None
+    welcome_link: str | None = None
 
 
 # ---------------------------------------------------------------- HR

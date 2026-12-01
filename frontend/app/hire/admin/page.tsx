@@ -13,18 +13,34 @@ import { ApiError, errorMessage } from "@/lib/api";
 import { b2bApi } from "@/services/b2b";
 import type { OrgOut } from "@/types/api";
 
+/** Tell the admin whether the HR member got their sign-up email, with the link to share by hand if not. */
+function welcomeNotice(res: unknown, email: string) {
+  const out = res as OrgOut | undefined;
+  if (!out?.welcome_email) return;
+  const link = out.welcome_link ?? "";
+  const copy = { label: "Copy sign-up link", onClick: () => void navigator.clipboard.writeText(link) };
+  if (out.welcome_email === "sent") {
+    toast.success(`Sign-up link emailed to ${email}`);
+  } else if (out.welcome_email === "not_configured") {
+    toast.warning(`Email isn't set up yet, so nothing was sent to ${email}. Copy the sign-up link and send it yourself.`, { action: copy, duration: 20000 });
+  } else {
+    toast.error(`The email to ${email} failed. Copy the sign-up link and send it yourself.`, { action: copy, duration: 20000 });
+  }
+}
+
 function OrgCard({ org, onChange }: { org: OrgOut; onChange: () => void }) {
   const [email, setEmail] = useState("");
   const [credits, setCredits] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function run(fn: () => Promise<unknown>, done: string): Promise<void> {
+  async function run(fn: () => Promise<unknown>, done: string): Promise<unknown> {
     setBusy(true);
     try {
-      await fn();
-      toast.success(done);
+      const res = await fn();
+      if (done) toast.success(done);
       onChange();
+      return res;
     } catch (err) {
       toast.error(errorMessage(err));
       throw err;
@@ -60,9 +76,14 @@ function OrgCard({ org, onChange }: { org: OrgOut; onChange: () => void }) {
                 <span>
                   {m.email} <span className="text-slate">({m.role})</span>
                 </span>
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => b2bApi.adminRemoveMember(org.id, m.email), "Removed").catch(() => undefined)}>
-                  Remove
-                </Button>
+                <span className="flex gap-1">
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => b2bApi.adminResendWelcome(org.id, m.email), "").then((res) => welcomeNotice(res, m.email), () => undefined)}>
+                    Resend invite
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => b2bApi.adminRemoveMember(org.id, m.email), "Removed").catch(() => undefined)}>
+                    Remove
+                  </Button>
+                </span>
               </li>
             ))}
           </ul>
@@ -71,7 +92,10 @@ function OrgCard({ org, onChange }: { org: OrgOut; onChange: () => void }) {
             <Button
               variant="secondary"
               disabled={busy || !email.includes("@")}
-              onClick={() => run(() => b2bApi.adminAddMember(org.id, email.trim()), "Member added").then(() => setEmail(""), () => undefined)}
+              onClick={() => {
+                const added = email.trim();
+                run(() => b2bApi.adminAddMember(org.id, added), "Member added").then((res) => { setEmail(""); welcomeNotice(res, added.toLowerCase()); }, () => undefined);
+              }}
             >
               Add
             </Button>
@@ -113,10 +137,12 @@ export default function HireAdminPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      await b2bApi.adminCreateOrg(name.trim(), owner.trim());
+      const ownerEmail = owner.trim();
+      const res = await b2bApi.adminCreateOrg(name.trim(), ownerEmail);
       setName("");
       setOwner("");
       toast.success("Company created");
+      welcomeNotice(res, ownerEmail.toLowerCase());
       reload();
     } catch (err) {
       toast.error(errorMessage(err));

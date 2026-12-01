@@ -176,18 +176,28 @@ async def admin_list_orgs(_: AdminUser, db: DB) -> list[OrgOut]:
     return [await _org_out(db, o) for o in orgs]
 
 
+async def _welcome(db, settings, org: Organization, email: str, role: str) -> OrgOut:
+    """Email the HR member their sign-up link and return the org with the result."""
+    out = await _org_out(db, org)
+    out.welcome_email = await b2b_service.send_hr_welcome(settings, org_name=org.name, email=email, role=role)
+    out.welcome_link = b2b_service.hr_links(settings, email)[0]
+    return out
+
+
 @router.post("/admin/orgs", response_model=OrgOut, status_code=201)
-async def admin_create_org(body: OrgCreateIn, _: AdminUser, db: DB) -> OrgOut:
-    org = Organization(id=uuid.uuid4(), name=body.name, is_active=True)
+async def admin_create_org(body: OrgCreateIn, _: AdminUser, db: DB, settings: SettingsDep) -> OrgOut:
+    org = Organization(id=uuid.uuid4(), name=body.name, is_active=True, billing_email=body.owner_email)
     db.add(org)
     await db.flush()
     db.add(OrgMember(id=uuid.uuid4(), org_id=org.id, email=body.owner_email, role="owner"))
     await db.commit()
-    return await _org_out(db, org)
+    return await _welcome(db, settings, org, body.owner_email, "owner")
 
 
 @router.post("/admin/orgs/{org_id}/members", response_model=OrgOut)
-async def admin_add_member(org_id: uuid.UUID, body: OrgMemberIn, _: AdminUser, db: DB) -> OrgOut:
+async def admin_add_member(
+    org_id: uuid.UUID, body: OrgMemberIn, _: AdminUser, db: DB, settings: SettingsDep
+) -> OrgOut:
     org = await db.get(Organization, org_id)
     if org is None:
         raise NotFound("Organization not found.", code="ORG_NOT_FOUND")
@@ -199,7 +209,27 @@ async def admin_add_member(org_id: uuid.UUID, body: OrgMemberIn, _: AdminUser, d
     else:
         existing.role = body.role
     await db.commit()
-    return await _org_out(db, org)
+    if existing is not None:
+        return await _org_out(db, org)
+    return await _welcome(db, settings, org, body.email, body.role)
+
+
+@router.post("/admin/orgs/{org_id}/members/{email}/welcome", response_model=OrgOut)
+async def admin_resend_welcome(
+    org_id: uuid.UUID, email: str, _: AdminUser, db: DB, settings: SettingsDep
+) -> OrgOut:
+    org = await db.get(Organization, org_id)
+    if org is None:
+        raise NotFound("Organization not found.", code="ORG_NOT_FOUND")
+    member = (
+        await db.execute(
+            select(OrgMember).where(OrgMember.org_id == org.id, OrgMember.email == email.strip().lower())
+        )
+    ).scalar_one_or_none()
+    if member is None:
+        raise NotFound("That email isn't a member of this company.", code="MEMBER_NOT_FOUND")
+    rate_limiter.check(f"b2b_welcome:{org.id}:{member.email}", 3)
+    return await _welcome(db, settings, org, member.email, member.role)
 
 
 @router.delete("/admin/orgs/{org_id}/members/{email}", response_model=OrgOut)
