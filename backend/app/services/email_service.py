@@ -54,7 +54,18 @@ async def send_email(
                 json=payload,
             )
         if resp.status_code >= 400:
-            logger.warning("email_send_failed status=%s", resp.status_code)
+            # Brevo explains the refusal (bad key, unknown IP, unverified sender) in code/message.
+            # It never echoes the API key, so this is safe to log.
+            try:
+                info = resp.json()
+            except ValueError:
+                info = {}
+            logger.warning(
+                "email_send_failed status=%s code=%s message=%s",
+                resp.status_code,
+                str(info.get("code", ""))[:60],
+                str(info.get("message", ""))[:200],
+            )
             return "failed"
         return "sent"
     except httpx.HTTPError as exc:
