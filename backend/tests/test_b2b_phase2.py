@@ -345,3 +345,36 @@ async def test_welcome_without_email_setup_returns_link(client, b2b_on, monkeypa
     r = await client.post("/api/v1/b2b/admin/orgs", headers=ah, json={"name": "Beta Co", "owner_email": "hr@beta.example"})
     assert r.status_code == 201
     assert r.json()["welcome_email"] == "not_configured" and "/signup?" in r.json()["welcome_link"]
+
+
+async def test_decision_emails_candidate_once(client, fakes, b2b_on, email_on) -> None:
+    _, hh, r = await _signup(client)
+    screening = await _create_screening(client, r.json()["id"], hh)
+    _, r = await _candidate_start(client, screening["public_token"], uuid.uuid4(), "cand@example.com")
+    assert r.status_code == 201
+    cid = (await client.get(f"/api/v1/b2b/screenings/{screening['id']}", headers=hh)).json()["candidates"][0]["id"]
+
+    # Deciding without notify sends nothing.
+    sent = len(email_on)
+    r = await client.patch(f"/api/v1/b2b/candidates/{cid}", headers=hh, json={"decision": "saved"})
+    assert r.status_code == 200 and r.json()["decision"] == "saved" and r.json()["decision_email"] is None
+    assert len(email_on) == sent
+
+    # Notify sends the matching email, replying to the HR person.
+    r = await client.patch(f"/api/v1/b2b/candidates/{cid}", headers=hh, json={"decision": "saved", "notify": True})
+    assert r.json()["decision_email"] == "sent" and r.json()["decision_emailed"] == "saved"
+    assert email_on[-1]["to"] == "cand@example.com" and "saved it for future roles" in email_on[-1]["html"]
+
+    # The same news isn't sent twice.
+    r = await client.patch(f"/api/v1/b2b/candidates/{cid}", headers=hh, json={"decision": "saved", "notify": True})
+    assert r.json()["decision_email"] == "already_sent"
+
+    r = await client.patch(f"/api/v1/b2b/candidates/{cid}", headers=hh, json={"decision": "shortlisted", "notify": True})
+    assert r.json()["decision_email"] == "sent" and "shortlisted" in email_on[-1]["subject"]
+    r = await client.patch(f"/api/v1/b2b/candidates/{cid}", headers=hh, json={"decision": "rejected", "notify": True})
+    assert r.json()["decision_email"] == "sent" and "Update on your application" in email_on[-1]["subject"]
+
+    # Pending never emails.
+    sent = len(email_on)
+    r = await client.patch(f"/api/v1/b2b/candidates/{cid}", headers=hh, json={"decision": "pending", "notify": True})
+    assert r.json()["decision_email"] is None and len(email_on) == sent

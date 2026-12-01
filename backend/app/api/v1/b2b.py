@@ -105,6 +105,8 @@ def _candidate_row(c: Candidate, i: Interview | None, r: Report | None) -> Candi
         email=c.email,
         phone=c.phone,
         decision=c.decision,
+        decision_emailed=c.decision_emailed,
+        decision_emailed_at=c.decision_emailed_at,
         hr_note=c.hr_note,
         created_at=c.created_at,
         interview_id=c.interview_id,
@@ -356,21 +358,50 @@ async def hr_update_screening(
 
 @router.patch("/candidates/{candidate_id}", response_model=CandidateRow)
 async def hr_update_candidate(
-    candidate_id: uuid.UUID, body: CandidateUpdate, user: HRUser, db: DB
+    candidate_id: uuid.UUID, body: CandidateUpdate, user: HRUser, db: DB, settings: SettingsDep
 ) -> CandidateRow:
-    candidate, _ = await b2b_service.get_member_candidate(db, _email_of(user), candidate_id)
+    hr_email = _email_of(user)
+    candidate, screening = await b2b_service.get_member_candidate(db, hr_email, candidate_id)
     if body.decision is not None:
         candidate.decision = body.decision
     if body.hr_note is not None:
         candidate.hr_note = body.hr_note.strip() or None
     await db.commit()
+    email_result: str | None = None
+    if body.notify and candidate.decision in ("shortlisted", "rejected", "saved"):
+        if candidate.decision_emailed == candidate.decision:
+            email_result = "already_sent"
+        else:
+            rate_limiter.check(f"b2b_decision_email:{candidate.id}", 5)
+            org = await db.get(Organization, screening.org_id)
+            subject, html_body = email_service.decision_email(
+                decision=candidate.decision,
+                candidate_name=candidate.full_name,
+                org_name=org.name if org else "the hiring team",
+                job_role=screening.job_role,
+            )
+            # Replies go to the HR person who made the decision.
+            email_result = await email_service.send_email(
+                settings,
+                to_email=candidate.email,
+                to_name=candidate.full_name,
+                subject=subject,
+                html_body=html_body,
+                reply_to=hr_email,
+            )
+            if email_result == "sent":
+                candidate.decision_emailed = candidate.decision
+                candidate.decision_emailed_at = b2b_service.now_utc()
+                await db.commit()
     interview = await db.get(Interview, candidate.interview_id) if candidate.interview_id else None
     report = (
         (await db.execute(select(Report).where(Report.interview_id == candidate.interview_id))).scalar_one_or_none()
         if candidate.interview_id
         else None
     )
-    return _candidate_row(candidate, interview, report)
+    row = _candidate_row(candidate, interview, report)
+    row.decision_email = email_result
+    return row
 
 
 @router.get("/candidates/{candidate_id}", response_model=CandidateReportOut)

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { LoadError, WakingNotice } from "@/components/common/states";
+import { DECISION_LABEL, DECISION_TONE, DecisionControls } from "@/components/hire/decision";
 import { InvitesPanel } from "@/components/hire/invites";
 import { HireShell, creditsFor } from "@/components/hire/shell";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import { Badge, Notice, Skeleton } from "@/components/ui/feedback";
 import { useAsync } from "@/hooks/use-async";
 import { errorMessage } from "@/lib/api";
 import { b2bApi, screeningLink } from "@/services/b2b";
-import type { CandidateDecision, CandidateRow } from "@/types/api";
+import type { CandidateRow } from "@/types/api";
 
 const STATUS_LABEL: Record<string, string> = {
   created: "Not started",
@@ -31,11 +32,7 @@ const STATUS_LABEL: Record<string, string> = {
   expired: "Expired",
 };
 
-const DECISION_TONE: Record<CandidateDecision, "neutral" | "go" | "signal"> = {
-  pending: "neutral",
-  shortlisted: "go",
-  rejected: "signal",
-};
+
 
 function csvCell(v: unknown): string {
   const s = v === null || v === undefined ? "" : String(v);
@@ -46,7 +43,7 @@ function csvCell(v: unknown): string {
 function downloadCsv(name: string, rows: CandidateRow[]) {
   const header = ["Name", "Email", "Phone", "Status", "Score", "Rating", "Decision", "Note", "Completed at"];
   const lines = rows.map((r) =>
-    [r.full_name, r.email, r.phone, STATUS_LABEL[r.interview_status ?? ""] ?? "", r.overall_score, r.overall_label, r.decision, r.hr_note, r.completed_at]
+    [r.full_name, r.email, r.phone, STATUS_LABEL[r.interview_status ?? ""] ?? "", r.overall_score, r.overall_label, DECISION_LABEL[r.decision], r.hr_note, r.completed_at]
       .map(csvCell)
       .join(","),
   );
@@ -103,17 +100,7 @@ export default function ScreeningPage() {
     }
   }
 
-  async function decide(c: CandidateRow, decision: CandidateDecision) {
-    setBusy(c.id);
-    try {
-      await b2bApi.updateCandidate(c.id, { decision });
-      reload();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  }
+
 
   return (
     <HireShell>
@@ -194,7 +181,8 @@ export default function ScreeningPage() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <Badge tone={DECISION_TONE[c.decision]}>{c.decision.charAt(0).toUpperCase() + c.decision.slice(1)}</Badge>
+                    <Badge tone={DECISION_TONE[c.decision]}>{DECISION_LABEL[c.decision]}</Badge>
+                    {c.decision_emailed && c.decision_emailed === c.decision && <p className="mt-1 text-xs text-slate">Emailed</p>}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
@@ -203,12 +191,7 @@ export default function ScreeningPage() {
                           View report
                         </Link>
                       )}
-                      <Button size="sm" variant="ghost" disabled={busy === c.id} onClick={() => decide(c, c.decision === "shortlisted" ? "pending" : "shortlisted")}>
-                        {c.decision === "shortlisted" ? "Undo" : "Shortlist"}
-                      </Button>
-                      <Button size="sm" variant="ghost" disabled={busy === c.id} onClick={() => decide(c, c.decision === "rejected" ? "pending" : "rejected")}>
-                        {c.decision === "rejected" ? "Undo" : "Reject"}
-                      </Button>
+                      <DecisionControls candidate={c} onChange={reload} compact />
                     </div>
                   </td>
                 </tr>

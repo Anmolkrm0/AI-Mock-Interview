@@ -581,7 +581,7 @@ export interface AdminGuestSummaryOut {
 
 // ---------------------------------------------------------------- B2B screening links
 
-export type CandidateDecision = "pending" | "shortlisted" | "rejected";
+export type CandidateDecision = "pending" | "shortlisted" | "rejected" | "saved";
 
 export interface OrgOut {
   id: string;
@@ -627,6 +627,11 @@ export interface CandidateRow {
   email: string;
   phone: string | null;
   decision: CandidateDecision;
+  /** The last decision the candidate was emailed about. */
+  decision_emailed?: CandidateDecision | null;
+  decision_emailed_at?: string | null;
+  /** Only on an update response: what happened to the decision email. */
+  decision_email?: "sent" | "failed" | "not_configured" | "already_sent" | null;
   hr_note: string | null;
   created_at: string;
   interview_id: string | null;

@@ -631,7 +631,7 @@ class Candidate(Base):
     __tablename__ = "candidates"
     __table_args__ = (
         CheckConstraint(
-            "decision in ('pending','shortlisted','rejected')", name="ck_candidates_decision"
+            "decision in ('pending','shortlisted','rejected','saved')", name="ck_candidates_decision"
         ),
         UniqueConstraint("screening_id", "email", name="uq_candidates_screening_email"),
         Index("ix_candidates_screening_created", "screening_id", "created_at"),
@@ -652,6 +652,9 @@ class Candidate(Base):
     phone: Mapped[str | None] = mapped_column(String(32))
     consent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     decision: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    # The last decision the candidate was emailed about, so the same news is never sent twice.
+    decision_emailed: Mapped[str | None] = mapped_column(String(16))
+    decision_emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     hr_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()

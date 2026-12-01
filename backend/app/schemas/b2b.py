@@ -16,7 +16,7 @@ _PHONE = re.compile(r"^[0-9+\-() ]{6,32}$")
 
 Duration = Literal[10, 20, 30, 45]
 Rigor = Literal["standard", "target_bar", "stress_test"]
-Decision = Literal["pending", "shortlisted", "rejected"]
+Decision = Literal["pending", "shortlisted", "rejected", "saved"]
 
 
 def clean_email(value: str) -> str:
@@ -156,6 +156,8 @@ class CandidateRow(BaseModel):
     email: str
     phone: str | None
     decision: str
+    decision_emailed: str | None = None
+    decision_emailed_at: datetime | None = None
     hr_note: str | None
     created_at: datetime
     interview_id: uuid.UUID | None
@@ -165,6 +167,8 @@ class CandidateRow(BaseModel):
     overall_label: str | None
     started_at: datetime | None
     completed_at: datetime | None
+    # Only on a decision update: "sent", "failed", "not_configured" or "already_sent".
+    decision_email: str | None = None
 
 
 class ScreeningDetail(ScreeningOut):
@@ -174,6 +178,8 @@ class ScreeningDetail(ScreeningOut):
 class CandidateUpdate(BaseModel):
     decision: Decision | None = None
     hr_note: str | None = Field(default=None, max_length=2000)
+    # Email the candidate about a shortlisted / rejected / saved decision.
+    notify: bool = False
 
 
 class TranscriptTurn(BaseModel):

@@ -150,3 +150,32 @@ def hr_welcome_email(*, org_name: str, role: str, email: str, signup_link: str, 
 <p>Already have an account with this email? <a href="{e(login_link, quote=True)}">Sign in here</a>.</p>
 <p>Once you're in, you can create a screening link from a job description, invite candidates by email, and review each candidate's scored report and transcript.</p>"""
     return subject, _layout(subject, body)
+
+
+def decision_email(
+    *, decision: str, candidate_name: str, org_name: str, job_role: str
+) -> tuple[str, str]:
+    """Shortlisted, rejected or saved-for-future news for a screened candidate."""
+    e = html.escape
+    first = e(candidate_name.split()[0] if candidate_name.strip() else "there")
+    role = e(job_role)
+    org = e(org_name)
+    if decision == "shortlisted":
+        subject = f"Good news: you've been shortlisted for {job_role} at {org_name}"
+        body = f"""<p>Hi {first},</p>
+<p>Thank you for completing the first-round interview for the <strong>{role}</strong> role. We're happy to tell you that <strong>{org}</strong> has shortlisted you for the next stage.</p>
+<p>The hiring team will contact you soon with the next steps. You can reply to this email if you have any questions.</p>
+<p>Best of luck!</p>"""
+    elif decision == "saved":
+        subject = f"Your application for {job_role} at {org_name}"
+        body = f"""<p>Hi {first},</p>
+<p>Thank you for completing the first-round interview for the <strong>{role}</strong> role at <strong>{org}</strong>.</p>
+<p>We aren't moving forward with your application for this opening right now, but the hiring team liked your profile and has saved it for future roles. They may contact you when a suitable position opens.</p>
+<p>Thank you for your time and interest.</p>"""
+    else:
+        subject = f"Update on your application for {job_role} at {org_name}"
+        body = f"""<p>Hi {first},</p>
+<p>Thank you for taking the time to complete the first-round interview for the <strong>{role}</strong> role at <strong>{org}</strong>.</p>
+<p>After careful review, the hiring team has decided not to move forward with your application for this role. This was not an easy decision, and we appreciate the effort you put in.</p>
+<p>We wish you all the best in your job search.</p>"""
+    return subject, _layout(subject, body)

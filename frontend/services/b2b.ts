@@ -75,7 +75,7 @@ export const b2bApi = {
   candidate(id: string) {
     return api<CandidateReport>(`/b2b/candidates/${id}`);
   },
-  updateCandidate(id: string, patch: { decision?: CandidateDecision; hr_note?: string }) {
+  updateCandidate(id: string, patch: { decision?: CandidateDecision; hr_note?: string; notify?: boolean }) {
     return api<CandidateRow>(`/b2b/candidates/${id}`, { method: "PATCH", body: patch });
   },
 

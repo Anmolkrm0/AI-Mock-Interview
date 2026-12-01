@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { LoadError, WakingNotice } from "@/components/common/states";
+import { DECISION_LABEL, DECISION_TONE, DecisionControls } from "@/components/hire/decision";
 import { HireShell } from "@/components/hire/shell";
 import { Button } from "@/components/ui/button";
 import { Badge, Notice, Skeleton } from "@/components/ui/feedback";
@@ -14,7 +15,7 @@ import { Label, Textarea } from "@/components/ui/field";
 import { useAsync } from "@/hooks/use-async";
 import { errorMessage } from "@/lib/api";
 import { b2bApi } from "@/services/b2b";
-import type { CandidateDecision, ReportOut } from "@/types/api";
+import type { ReportOut } from "@/types/api";
 
 function Bar({ value }: { value: number }) {
   return (
@@ -141,7 +142,7 @@ export default function CandidateReportPage() {
   const c = data.candidate;
   const noteValue = note ?? c.hr_note ?? "";
 
-  async function save(patch: { decision?: CandidateDecision; hr_note?: string }) {
+  async function save(patch: { hr_note?: string }) {
     setSaving(true);
     try {
       await b2bApi.updateCandidate(c.id, patch);
@@ -167,21 +168,17 @@ export default function CandidateReportPage() {
             {c.phone ? ` · ${c.phone}` : ""} · {data.job_role}
           </p>
         </div>
-        <div className="flex gap-2">
-          <Button
-            variant={c.decision === "shortlisted" ? "primary" : "secondary"}
-            loading={saving}
-            onClick={() => save({ decision: c.decision === "shortlisted" ? "pending" : "shortlisted" })}
-          >
-            {c.decision === "shortlisted" ? "Shortlisted" : "Shortlist"}
-          </Button>
-          <Button
-            variant={c.decision === "rejected" ? "danger" : "secondary"}
-            disabled={saving}
-            onClick={() => save({ decision: c.decision === "rejected" ? "pending" : "rejected" })}
-          >
-            {c.decision === "rejected" ? "Rejected" : "Reject"}
-          </Button>
+        <div className="flex flex-col items-start gap-2 sm:items-end">
+          <div className="flex items-center gap-2">
+            <Badge tone={DECISION_TONE[c.decision]}>{DECISION_LABEL[c.decision]}</Badge>
+            {c.decision_emailed && c.decision_emailed_at && (
+              <span className="text-xs text-slate">
+                Emailed &ldquo;{DECISION_LABEL[c.decision_emailed]}&rdquo; on{" "}
+                {new Date(c.decision_emailed_at).toLocaleDateString("en-IN", { dateStyle: "medium" })}
+              </span>
+            )}
+          </div>
+          <DecisionControls candidate={c} onChange={reload} />
         </div>
       </div>
 
