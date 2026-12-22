@@ -4,6 +4,7 @@ import { SiteFooter } from "@/components/common/site-footer";
 export const metadata = {
   title: "Terms of Service",
   description: "Terms and conditions for using Mock Interview.",
+  alternates: { canonical: "/terms" },
 };
 
 export default function TermsPage() {

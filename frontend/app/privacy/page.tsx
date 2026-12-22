@@ -4,6 +4,7 @@ import { SiteFooter } from "@/components/common/site-footer";
 export const metadata = {
   title: "Privacy Policy",
   description: "Privacy policy for Mock Interview candidates and visitors.",
+  alternates: { canonical: "/privacy" },
 };
 
 export default function PrivacyPage() {

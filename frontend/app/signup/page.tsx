@@ -4,7 +4,11 @@ import { Suspense } from "react";
 import { SignUpForm } from "@/components/auth/auth-form";
 import { AuthShell } from "@/components/auth/auth-shell";
 
-export const metadata: Metadata = { title: "Create account" };
+export const metadata: Metadata = {
+  title: "Create account",
+  description: "Create a free account to save your AI mock interviews, transcripts and reports.",
+  alternates: { canonical: "/signup" },
+};
 
 export default function SignupPage() {
   return (

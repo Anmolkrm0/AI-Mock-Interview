@@ -4,6 +4,7 @@ import { SiteFooter } from "@/components/common/site-footer";
 export const metadata = {
   title: "Refund and Cancellation Policy",
   description: "Refund and cancellation terms for Mock Interview credits and sessions.",
+  alternates: { canonical: "/refunds" },
 };
 
 export default function RefundsPage() {

@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { SignInForm } from "@/components/auth/auth-form";
 import { AuthShell } from "@/components/auth/auth-shell";
 
-export const metadata: Metadata = { title: "Sign in" };
+export const metadata: Metadata = { title: "Sign in", alternates: { canonical: "/login" }, robots: { index: false, follow: true } };
 
 export default function LoginPage() {
   return (

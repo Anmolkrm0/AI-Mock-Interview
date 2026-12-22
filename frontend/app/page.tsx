@@ -1,11 +1,77 @@
 import { FileText, Mic, ScrollText, Shield } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
+
+import { JsonLd } from "@/components/common/json-ld";
+import { Faq, faqSchema, type FaqItem } from "@/components/landing/faq";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 
 import { SiteFooter } from "@/components/common/site-footer";
 import { SiteHeader } from "@/components/common/site-header";
 import { StartInterviewButton } from "@/components/common/start-interview-button";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+
+export const metadata: Metadata = { alternates: { canonical: "/" } };
+
+const faqs: FaqItem[] = [
+  {
+    q: "What is AI Mock Interview?",
+    a: "AI Mock Interview is an online tool for practising job interviews out loud. A voice AI interviewer reads your resume and the job description, asks role-specific questions one at a time, follows up when an answer is vague, and then gives you a report that scores every answer with quotes from what you actually said.",
+  },
+  {
+    q: "Is the AI mock interview free?",
+    a: "Yes. Your first 10-minute interview is free and needs no sign-up. After that you can buy one-time credit packs starting at ₹149, with no subscription. One credit is one 10-minute interview, credits never expire, and an interview that fails for technical reasons is refunded automatically.",
+  },
+  {
+    q: "How does the AI interviewer decide what to ask?",
+    a: "It pulls the skills, projects and requirements out of your resume and the job description, and you can correct anything it got wrong. It then plans questions for that role at the length you choose, from 10 to 45 minutes, and at the difficulty you choose: Standard, Target bar or Stress test.",
+  },
+  {
+    q: "How are my answers scored?",
+    a: "Every answer is scored on the same five-point rubric for correctness, reasoning and relevance. Each score shows the exact lines from your answer that support it, and anything the AI cannot find word-for-word in your transcript is flagged. Accent, appearance and speaking style are never scored.",
+  },
+  {
+    q: "What do I need to take an interview?",
+    a: "A microphone and a recent version of Chrome, Edge or Safari. A camera is optional. If your microphone stops working you can type your answers instead, and you can skip or retake a question.",
+  },
+  {
+    q: "Which jobs can I practise for?",
+    a: "Any role with a job description, from software engineering and data roles to sales, support, operations and campus placement interviews. The questions come from the job you paste in, not from a fixed list.",
+  },
+  {
+    q: "Are my recordings and transcripts private?",
+    a: "Yes. Your recordings, transcripts and reports are visible only to you. Only your latest recording is kept, and you can delete your data at any time.",
+  },
+  {
+    q: "Can companies use it to screen candidates?",
+    a: "Yes. Companies and college placement cells can create an AI screening interview from a job description, invite candidates by email, and review a scored report and transcript for each one. A person always makes the hiring decision.",
+  },
+];
+
+const appSchema = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "@id": `${SITE_URL}/#app`,
+  name: SITE_NAME,
+  url: SITE_URL,
+  description: SITE_DESCRIPTION,
+  applicationCategory: "EducationalApplication",
+  operatingSystem: "Web browser (Chrome, Edge or Safari)",
+  inLanguage: "en-IN",
+  publisher: { "@id": `${SITE_URL}/#organization` },
+  offers: [
+    { "@type": "Offer", name: "Free 10-minute interview", price: "0", priceCurrency: "INR" },
+    { "@type": "Offer", name: "Single interview credit", price: "149", priceCurrency: "INR", url: `${SITE_URL}/pricing` },
+  ],
+  featureList: [
+    "Voice AI interviewer with follow-up questions",
+    "Questions generated from your resume and the job description",
+    "10 to 45 minute interviews at three difficulty levels",
+    "Five-point rubric with quoted evidence for every score",
+    "Type instead of speaking, skip or retake answers",
+  ],
+};
 
 const steps = [
   {
@@ -209,8 +275,10 @@ export default function LandingPage() {
             </div>
           </div>
         </section>
+        <Faq id="faq" title="Questions about AI mock interviews" items={faqs} />
       </main>
       <SiteFooter />
+      <JsonLd data={[appSchema, faqSchema(faqs)]} />
     </>
   );
 }

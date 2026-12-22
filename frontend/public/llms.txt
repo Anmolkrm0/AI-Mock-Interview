@@ -1,0 +1,22 @@
+# AI Mock Interview
+
+> AI Mock Interview (takeaiinterview.com) is a voice AI interviewer for job interview practice and for first-round candidate screening, built for India. It asks role-specific questions from a candidate's resume and the job description, follows up on vague answers, and scores every answer on a five-point rubric with quotes from what the candidate said.
+
+## For candidates
+- [Home](https://takeaiinterview.com/): How AI mock interviews work, difficulty modes, scoring and FAQs. The first 10-minute interview is free with no sign-up.
+- [Pricing](https://takeaiinterview.com/pricing): One-time credit packs from ₹149. One credit is one 10-minute interview. Credits never expire.
+
+## For employers and placement cells
+- [For employers](https://takeaiinterview.com/for-employers): AI screening interviews from a job description, email invites with reminders, scored reports and transcripts, decisions emailed to candidates. 2 free trial credits; packs from ₹1,999 for 25 credits; GST invoices.
+
+## Policies
+- [Privacy policy](https://takeaiinterview.com/privacy)
+- [Terms of service](https://takeaiinterview.com/terms)
+- [Refund policy](https://takeaiinterview.com/refunds)
+- [Contact](https://takeaiinterview.com/contact)
+
+## Key facts
+- Interviews run in the browser (Chrome, Edge or Safari) and need a microphone; a camera is optional.
+- Lengths: 10, 20, 30 or 45 minutes. Modes: Standard, Target bar, Stress test.
+- Accent, appearance and speaking style are never scored. A person makes every hiring decision.
+- Recordings and transcripts are private to the candidate; only the latest recording is kept.
