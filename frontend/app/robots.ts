@@ -2,7 +2,18 @@ import type { MetadataRoute } from "next";
 
 import { SITE_URL } from "@/lib/site";
 
-const PRIVATE = ["/dashboard", "/interview/", "/settings", "/admin", "/auth/", "/pricing/return", "/hire", "/apply/"];
+const PRIVATE = [
+  "/dashboard",
+  "/interview/",
+  "/settings",
+  "/admin",
+  "/auth/",
+  "/forgot-password",
+  "/reset-password",
+  "/pricing/return",
+  "/hire",
+  "/apply/",
+];
 
 /** Search and AI answer engines that may read the public pages (they are listed so a blanket rule elsewhere never blocks them). */
 const AI_CRAWLERS = [

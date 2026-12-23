@@ -30,9 +30,9 @@ export function FieldError({ id, message }: { id?: string; message?: string }) {
   );
 }
 
-export function FieldHint({ id, children }: { id?: string; children: React.ReactNode }) {
+export function FieldHint({ id, className, children }: { id?: string; className?: string; children: React.ReactNode }) {
   return (
-    <p id={id} className="text-sm text-slate">
+    <p id={id} className={cn("text-sm text-slate", className)}>
       {children}
     </p>
   );

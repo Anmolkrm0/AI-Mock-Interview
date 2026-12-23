@@ -105,8 +105,8 @@ export default function ForEmployersPage() {
             Paste a job description, invite candidates by email, and review a spoken interview for each one, with a
             score, the transcript and the evidence behind every score. Your team makes every decision.
           </p>
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <Link href="/hire" className={cn(buttonVariants({ size: "lg" }), "w-full sm:w-auto")}>
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <Link href="/signup?next=/hire" className={cn(buttonVariants({ size: "lg" }), "w-full sm:w-auto")}>
               Start with 2 free credits
             </Link>
             <Link
@@ -114,6 +114,12 @@ export default function ForEmployersPage() {
               className={cn(buttonVariants({ variant: "secondary", size: "lg" }), "w-full sm:w-auto")}
             >
               Talk to us
+            </Link>
+            <Link
+              href="/login?next=/hire"
+              className="py-2 text-center text-sm font-medium text-ink underline underline-offset-4 hover:text-slate sm:ml-2 sm:text-left"
+            >
+              Sign in
             </Link>
           </div>
         </section>
@@ -145,15 +151,26 @@ export default function ForEmployersPage() {
           </p>
           <div className="mt-10 grid gap-6 sm:grid-cols-3">
             {packs.map((p) => (
-              <div key={p.name} className="rounded-lg border border-line bg-surface p-6">
-                <h3 className="font-display text-lg font-semibold">{p.name}</h3>
-                <p className="mt-3 text-4xl font-semibold">₹{p.price.toLocaleString("en-IN")}</p>
-                <p className="mt-2 text-sm text-slate">
-                  {p.credits} credits · ₹{p.per} per credit
-                </p>
+              <div key={p.name} className="flex flex-col justify-between rounded-lg border border-line bg-surface p-6">
+                <div>
+                  <h3 className="font-display text-lg font-semibold">{p.name}</h3>
+                  <p className="mt-3 text-4xl font-semibold">₹{p.price.toLocaleString("en-IN")}</p>
+                  <p className="mt-2 text-sm text-slate">
+                    {p.credits} credits · ₹{p.per} per credit
+                  </p>
+                </div>
+                <Link
+                  href="/signup?next=/hire/billing"
+                  className={cn(buttonVariants({ variant: "secondary" }), "mt-6 w-full")}
+                >
+                  Buy {p.name}
+                </Link>
               </div>
             ))}
           </div>
+          <p className="mt-4 text-sm text-slate">
+            Already have an account? Buy packs from Billing after you sign in.
+          </p>
         </section>
 
         <Faq id="employer-faq" title="Questions from hiring teams" items={faqs} />

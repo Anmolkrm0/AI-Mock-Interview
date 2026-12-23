@@ -161,11 +161,23 @@ export function AppHeader() {
 
   return (
     <header className="border-b border-line bg-surface">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3.5 sm:px-8">
-        <Wordmark />
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3.5 sm:gap-4 sm:px-8">
+        <Wordmark className="text-base sm:text-lg" />
         <nav aria-label="Main" className="flex min-w-0 items-center gap-0.5 sm:gap-1">
           {hasSession === null ? null : !hasSession ? (
             <>
+              <Link
+                href="/pricing"
+                className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-sm px-2 py-2 text-sm font-medium text-slate hover:text-ink sm:px-3"
+              >
+                Pricing
+              </Link>
+              <Link
+                href="/for-employers"
+                className="hidden min-h-[44px] items-center whitespace-nowrap rounded-sm px-3 py-2 text-sm font-medium text-slate hover:text-ink sm:inline-flex"
+              >
+                For employers
+              </Link>
               <Link
                 href="/login"
                 className="hidden min-h-[44px] items-center rounded-sm px-3 py-2 text-sm font-medium text-slate hover:text-ink sm:inline-flex"
@@ -174,7 +186,7 @@ export function AppHeader() {
               </Link>
               <Link
                 href="/signup"
-                className="inline-flex min-h-[44px] items-center rounded-md bg-ink px-3 py-1.5 text-sm font-medium text-white hover:bg-ink-soft"
+                className="inline-flex min-h-[44px] items-center rounded-md bg-ink px-2.5 py-1.5 text-sm font-medium text-white hover:bg-ink-soft sm:px-3"
               >
                 Create account
               </Link>

@@ -6,16 +6,24 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 
-import { Turnstile } from "@/components/common/turnstile";
+import { Turnstile, type TurnstileStatus } from "@/components/common/turnstile";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/feedback";
-import { FieldError, Input, Label } from "@/components/ui/field";
-import { getSupabaseBrowser } from "@/lib/supabase/client";
-import { env, missingConfig } from "@/lib/env";
-import { safeNextPath, signInSchema, signUpSchema, type SignInValues, type SignUpValues } from "@/lib/validation";
+import { FieldError, FieldHint, Input, Label } from "@/components/ui/field";
+import { PasswordInput } from "@/components/ui/password-input";
 import { track } from "@/lib/analytics";
+import { env, missingConfig } from "@/lib/env";
+import { getSupabaseBrowser } from "@/lib/supabase/client";
+import {
+  PASSWORD_RULES,
+  safeNextPath,
+  signInSchema,
+  signUpSchema,
+  type SignInValues,
+  type SignUpValues,
+} from "@/lib/validation";
 
-function authErrorMessage(message: string): string {
+export function authErrorMessage(message: string): string {
   const m = message.toLowerCase();
   if (m.includes("invalid login")) return "That email and password don't match an account.";
   if (m.includes("email not confirmed")) return "Confirm your email first. Check your inbox for the link.";
@@ -25,7 +33,16 @@ function authErrorMessage(message: string): string {
   return "Couldn't complete that. Check your details and try again.";
 }
 
-function ConfigWarning() {
+export function RequiredMark() {
+  return (
+    <span aria-hidden="true" className="text-signal">
+      {" "}
+      *
+    </span>
+  );
+}
+
+export function ConfigWarning() {
   const missing = missingConfig();
   if (missing.length === 0) return null;
   return (
@@ -40,12 +57,21 @@ export function SignInForm() {
   const params = useSearchParams();
   const [formError, setFormError] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [turnstileStatus, setTurnstileStatus] = useState<TurnstileStatus>("loading");
   const [turnstileKey, setTurnstileKey] = useState(0);
   const {
     register,
+    watch,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<SignInValues>({ resolver: zodResolver(signInSchema), defaultValues: { email: params.get("email") ?? "" } });
+  } = useForm<SignInValues>({
+    resolver: zodResolver(signInSchema),
+    mode: "onTouched",
+    defaultValues: { email: params.get("email") ?? "" },
+  });
+
+  const emailValue = watch("email")?.trim() ?? "";
+  const forgotHref = emailValue ? `/forgot-password?email=${encodeURIComponent(emailValue)}` : "/forgot-password";
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -110,11 +136,15 @@ export function SignInForm() {
       )}
       {formError && <Notice tone="error">{formError}</Notice>}
       <div className="space-y-1.5">
-        <Label htmlFor="email">Email</Label>
+        <Label htmlFor="email">
+          Email
+          <RequiredMark />
+        </Label>
         <Input
           id="email"
           type="email"
           autoComplete="email"
+          required
           aria-invalid={!!errors.email}
           aria-describedby="email-error"
           {...register("email")}
@@ -122,16 +152,24 @@ export function SignInForm() {
         <FieldError id="email-error" message={errors.email?.message} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="password">Password</Label>
-        <Input
+        <Label htmlFor="password">
+          Password
+          <RequiredMark />
+        </Label>
+        <PasswordInput
           id="password"
-          type="password"
           autoComplete="current-password"
+          required
           aria-invalid={!!errors.password}
           aria-describedby="password-error"
           {...register("password")}
         />
         <FieldError id="password-error" message={errors.password?.message} />
+        <div className="pt-0.5 text-right">
+          <Link href={forgotHref} className="text-xs font-medium text-slate underline underline-offset-4 hover:text-ink">
+            Forgot password?
+          </Link>
+        </div>
       </div>
       {env.turnstileSiteKey && (
         <div className="flex flex-col items-center gap-1.5">
@@ -142,8 +180,10 @@ export function SignInForm() {
               setFormError(null);
             }}
             onExpire={() => setCaptchaToken(null)}
+            onError={() => setCaptchaToken(null)}
+            onStatus={setTurnstileStatus}
           />
-          {!captchaToken && (
+          {!captchaToken && (turnstileStatus === "ready" || turnstileStatus === "expired") && (
             <p className="text-xs text-slate">Tick the box above to continue</p>
           )}
         </div>
@@ -175,12 +215,19 @@ export function SignUpForm() {
   const [formError, setFormError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [turnstileStatus, setTurnstileStatus] = useState<TurnstileStatus>("loading");
   const [turnstileKey, setTurnstileKey] = useState(0);
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<SignUpValues>({ resolver: zodResolver(signUpSchema), defaultValues: { email: params.get("email") ?? "" } });
+  } = useForm<SignUpValues>({
+    resolver: zodResolver(signUpSchema),
+    mode: "onTouched",
+    defaultValues: { email: params.get("email") ?? "" },
+  });
+
+  const passwordRulesText = PASSWORD_RULES.map((rule) => rule.label).join(" · ");
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -275,10 +322,14 @@ export function SignUpForm() {
       <ConfigWarning />
       {formError && <Notice tone="error">{formError}</Notice>}
       <div className="space-y-1.5">
-        <Label htmlFor="name">Name</Label>
+        <Label htmlFor="name">
+          Name
+          <RequiredMark />
+        </Label>
         <Input
           id="name"
           autoComplete="name"
+          required
           aria-invalid={!!errors.name}
           aria-describedby="name-error"
           {...register("name")}
@@ -286,11 +337,15 @@ export function SignUpForm() {
         <FieldError id="name-error" message={errors.name?.message} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="email">Email</Label>
+        <Label htmlFor="email">
+          Email
+          <RequiredMark />
+        </Label>
         <Input
           id="email"
           type="email"
           autoComplete="email"
+          required
           aria-invalid={!!errors.email}
           aria-describedby="email-error"
           {...register("email")}
@@ -298,23 +353,32 @@ export function SignUpForm() {
         <FieldError id="email-error" message={errors.email?.message} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="password">Password</Label>
-        <Input
+        <Label htmlFor="password">
+          Password
+          <RequiredMark />
+        </Label>
+        <PasswordInput
           id="password"
-          type="password"
           autoComplete="new-password"
+          required
           aria-invalid={!!errors.password}
-          aria-describedby="password-error"
+          aria-describedby="password-rules password-error"
           {...register("password")}
         />
+        <FieldHint id="password-rules" className="text-xs">
+          {passwordRulesText}
+        </FieldHint>
         <FieldError id="password-error" message={errors.password?.message ?? undefined} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="confirm">Confirm password</Label>
-        <Input
+        <Label htmlFor="confirm">
+          Confirm password
+          <RequiredMark />
+        </Label>
+        <PasswordInput
           id="confirm"
-          type="password"
           autoComplete="new-password"
+          required
           aria-invalid={!!errors.confirm}
           aria-describedby="confirm-error"
           {...register("confirm")}
@@ -330,12 +394,25 @@ export function SignUpForm() {
               setFormError(null);
             }}
             onExpire={() => setCaptchaToken(null)}
+            onError={() => setCaptchaToken(null)}
+            onStatus={setTurnstileStatus}
           />
-          {!captchaToken && (
+          {!captchaToken && (turnstileStatus === "ready" || turnstileStatus === "expired") && (
             <p className="text-xs text-slate">Tick the box above to continue</p>
           )}
         </div>
       )}
+      <p className="text-xs text-slate">
+        By creating an account you agree to the{" "}
+        <Link href="/terms" className="font-medium text-ink underline underline-offset-4">
+          Terms of Service
+        </Link>{" "}
+        and{" "}
+        <Link href="/privacy" className="font-medium text-ink underline underline-offset-4">
+          Privacy Policy
+        </Link>
+        .
+      </p>
       <Button
         type="submit"
         className="w-full"

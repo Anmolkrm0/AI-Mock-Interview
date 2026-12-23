@@ -1,58 +1,64 @@
 "use client";
 
+import { zodResolver } from "@hookform/resolvers/zod";
 import { Send } from "lucide-react";
 import { useRef, useState } from "react";
+import { useForm } from "react-hook-form";
 
+import { RequiredMark } from "@/components/auth/auth-form";
 import { AppHeader } from "@/components/common/app-header";
 import { SiteFooter } from "@/components/common/site-footer";
-import { Turnstile, type TurnstileRef } from "@/components/common/turnstile";
+import { Turnstile, type TurnstileRef, type TurnstileStatus } from "@/components/common/turnstile";
 import { Button } from "@/components/ui/button";
-import { Input, Label, Textarea } from "@/components/ui/field";
-import { env } from "@/lib/env";
-import { contactApi } from "@/services/contact";
+import { FieldError, Input, Label, Textarea } from "@/components/ui/field";
 import { track } from "@/lib/analytics";
+import { env } from "@/lib/env";
+import { contactSchema, type ContactValues } from "@/lib/validation";
+import { contactApi } from "@/services/contact";
 
 export default function ContactPage() {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [message, setMessage] = useState("");
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [turnstileStatus, setTurnstileStatus] = useState<TurnstileStatus>("loading");
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const turnstileRef = useRef<TurnstileRef>(null);
   const hasSiteKey = Boolean(env.turnstileSiteKey);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !email.trim() || !message.trim()) return;
+  const {
+    register,
+    reset,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<ContactValues>({
+    resolver: zodResolver(contactSchema),
+    mode: "onTouched",
+  });
 
-    try {
-      setSubmitting(true);
-      setError(null);
-      await contactApi.submit({
-        name: name.trim(),
-        email: email.trim(),
-        message: message.trim(),
-        captcha_token: captchaToken,
-      });
-      setSubmitted(true);
-      track("contact_form_submit");
-      setName("");
-      setEmail("");
-      setMessage("");
-      setCaptchaToken(null);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to send message. Please try again.");
-      turnstileRef.current?.reset();
-      setCaptchaToken(null);
-    } finally {
-      setSubmitting(false);
-    }
+  const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    void handleSubmit(async (values) => {
+      try {
+        setError(null);
+        await contactApi.submit({
+          name: values.name,
+          email: values.email,
+          message: values.message,
+          captcha_token: captchaToken,
+        });
+        setSubmitted(true);
+        track("contact_form_submit");
+        reset();
+        setCaptchaToken(null);
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to send message. Please try again.");
+        turnstileRef.current?.reset();
+        setCaptchaToken(null);
+      }
+    })(e);
   };
 
-  const isSubmitDisabled = submitting || (hasSiteKey && !captchaToken);
+  const isSubmitDisabled = isSubmitting || (hasSiteKey && !captchaToken);
 
   return (
     <div className="flex min-h-screen flex-col bg-paper">
@@ -61,80 +67,85 @@ export default function ContactPage() {
       <main id="main" className="flex-1 py-12 sm:py-16">
         <div className="mx-auto max-w-2xl px-5 sm:px-8">
           <div className="text-center">
-            <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-              Contact & Support
-            </h1>
+            <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">Contact & Support</h1>
             <p className="mt-3 text-slate">
-              Questions about interviews, credits or a payment? Send us a message below and we will reply to the email you enter.
+              Questions about interviews, credits or a payment? Send us a message below and we will reply to the email
+              you enter.
             </p>
+            <p className="mt-2 text-sm text-slate">We reply within 1–2 working days.</p>
           </div>
 
           <div className="mt-8 rounded-xl border border-line bg-surface p-6 sm:p-8">
             {submitted ? (
-              <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 p-6 text-center">
-                <h2 className="text-lg font-semibold text-emerald-800 dark:text-emerald-300">
-                  Message Sent!
-                </h2>
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-6 text-center dark:border-emerald-800 dark:bg-emerald-950/30">
+                <h2 className="text-lg font-semibold text-emerald-800 dark:text-emerald-300">Message Sent!</h2>
                 <p className="mt-2 text-sm text-emerald-700 dark:text-emerald-400">
                   Thank you for reaching out. We will review your message and respond to your email as soon as possible.
                 </p>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="mt-5"
-                  onClick={() => setSubmitted(false)}
-                >
+                <Button variant="secondary" size="sm" className="mt-5" onClick={() => setSubmitted(false)}>
                   Send another message
                 </Button>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-5">
+              <form onSubmit={onSubmit} noValidate className="space-y-5">
                 {error && (
                   <div className="rounded-md border border-signal/20 bg-signal/10 p-3 text-sm text-signal" role="alert">
                     {error}
                   </div>
                 )}
 
-                <div>
-                  <Label htmlFor="contact-name">Your Name</Label>
+                <div className="space-y-1.5">
+                  <Label htmlFor="contact-name">
+                    Your Name
+                    <RequiredMark />
+                  </Label>
                   <Input
                     id="contact-name"
                     type="text"
                     required
                     maxLength={128}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
                     placeholder="Full Name"
-                    className="mt-1"
+                    aria-invalid={!!errors.name}
+                    aria-describedby="contact-name-error"
+                    {...register("name")}
                   />
+                  <FieldError id="contact-name-error" message={errors.name?.message} />
                 </div>
 
-                <div>
-                  <Label htmlFor="contact-email">Email Address</Label>
+                <div className="space-y-1.5">
+                  <Label htmlFor="contact-email">
+                    Email Address
+                    <RequiredMark />
+                  </Label>
                   <Input
                     id="contact-email"
                     type="email"
                     required
                     maxLength={255}
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="mt-1"
+                    aria-invalid={!!errors.email}
+                    aria-describedby="contact-email-error"
+                    {...register("email")}
                   />
+                  <FieldError id="contact-email-error" message={errors.email?.message} />
                 </div>
 
-                <div>
-                  <Label htmlFor="contact-message">Message</Label>
+                <div className="space-y-1.5">
+                  <Label htmlFor="contact-message">
+                    Message
+                    <RequiredMark />
+                  </Label>
                   <Textarea
                     id="contact-message"
                     required
                     rows={5}
                     maxLength={5000}
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
                     placeholder="Describe your inquiry, order issue, or feedback in detail…"
-                    className="mt-1"
+                    aria-invalid={!!errors.message}
+                    aria-describedby="contact-message-error"
+                    {...register("message")}
                   />
+                  <FieldError id="contact-message-error" message={errors.message?.message} />
                 </div>
 
                 {hasSiteKey && (
@@ -146,19 +157,16 @@ export default function ContactPage() {
                         setError(null);
                       }}
                       onExpire={() => setCaptchaToken(null)}
+                      onError={() => setCaptchaToken(null)}
+                      onStatus={setTurnstileStatus}
                     />
-                    {!captchaToken && (
+                    {!captchaToken && (turnstileStatus === "ready" || turnstileStatus === "expired") && (
                       <p className="text-xs text-slate">Tick the box above to submit</p>
                     )}
                   </div>
                 )}
 
-                <Button
-                  type="submit"
-                  loading={submitting}
-                  disabled={isSubmitDisabled}
-                  className="w-full sm:w-auto"
-                >
+                <Button type="submit" loading={isSubmitting} disabled={isSubmitDisabled} className="w-full sm:w-auto">
                   <Send className="mr-2 size-4" /> Send message
                 </Button>
               </form>

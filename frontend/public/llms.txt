@@ -19,4 +19,4 @@
 - Interviews run in the browser (Chrome, Edge or Safari) and need a microphone; a camera is optional.
 - Lengths: 10, 20, 30 or 45 minutes. Modes: Standard, Target bar, Stress test.
 - Accent, appearance and speaking style are never scored. A person makes every hiring decision.
-- Recordings and transcripts are private to the candidate; only the latest recording is kept.
+- Recordings and transcripts are private to the candidate's account; never shared; only the latest recording is kept.

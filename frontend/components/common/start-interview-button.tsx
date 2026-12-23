@@ -1,14 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { Turnstile, type TurnstileRef } from "@/components/common/turnstile";
+import { Turnstile, type TurnstileRef, type TurnstileStatus } from "@/components/common/turnstile";
 import { Button } from "@/components/ui/button";
+import { track } from "@/lib/analytics";
 import { env } from "@/lib/env";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
-import { track } from "@/lib/analytics";
 
 interface StartInterviewButtonProps {
   className?: string;
@@ -16,6 +16,24 @@ interface StartInterviewButtonProps {
   size?: "sm" | "md" | "lg" | "icon";
   children?: React.ReactNode;
   hintClassName?: string;
+  /** When set (e.g. on a secondary page CTA), scroll here if the visitor isn't verified yet instead of rendering a second widget. */
+  scrollToTarget?: string;
+}
+
+// Share verification across multiple StartInterviewButton instances on the same page
+// so only one Turnstile widget is rendered while secondary CTAs stay aware of verification.
+let sharedCaptchaToken: string | null = null;
+const tokenListeners = new Set<(token: string | null) => void>();
+const resetListeners = new Set<() => void>();
+
+function setSharedToken(token: string | null) {
+  sharedCaptchaToken = token;
+  for (const listener of tokenListeners) listener(token);
+}
+
+function resetPrimaryWidgets() {
+  setSharedToken(null);
+  for (const listener of resetListeners) listener();
 }
 
 export function StartInterviewButton({
@@ -24,12 +42,33 @@ export function StartInterviewButton({
   size = "lg",
   children = "Start an interview",
   hintClassName,
+  scrollToTarget,
 }: StartInterviewButtonProps) {
   const [loading, setLoading] = useState(false);
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(() => sharedCaptchaToken);
+  const [turnstileStatus, setTurnstileStatus] = useState<TurnstileStatus>("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const turnstileRef = useRef<TurnstileRef>(null);
   const router = useRouter();
+
+  useEffect(() => {
+    const onToken = (token: string | null) => setCaptchaToken(token);
+    tokenListeners.add(onToken);
+    if (!scrollToTarget) {
+      const onReset = () => turnstileRef.current?.reset();
+      resetListeners.add(onReset);
+      return () => {
+        tokenListeners.delete(onToken);
+        resetListeners.delete(onReset);
+        if (resetListeners.size === 0) sharedCaptchaToken = null;
+      };
+    }
+    return () => {
+      tokenListeners.delete(onToken);
+    };
+  }, [scrollToTarget]);
+
+  const hasSiteKey = Boolean(env.turnstileSiteKey);
 
   const handleStart = async () => {
     try {
@@ -40,14 +79,19 @@ export function StartInterviewButton({
         typeof supabase?.auth?.getSession === "function"
           ? (await supabase.auth.getSession()).data?.session
           : null;
+
+      if (scrollToTarget && hasSiteKey && !session && !captchaToken) {
+        document.getElementById(scrollToTarget)?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+        return;
+      }
+
       if (!session && typeof supabase?.auth?.signInAnonymously === "function") {
         const options = captchaToken ? { captchaToken } : undefined;
         const { error } = await supabase.auth.signInAnonymously(options ? { options } : undefined);
         if (error) {
           console.error("Anonymous sign-in error:", error);
           setErrorMessage("We couldn't start your free interview. Please tick the check again or refresh.");
-          setCaptchaToken(null);
-          turnstileRef.current?.reset();
+          resetPrimaryWidgets();
           return;
         }
       }
@@ -56,30 +100,34 @@ export function StartInterviewButton({
     } catch (err) {
       console.error(err);
       setErrorMessage("We couldn't start your free interview. Please tick the check again or refresh.");
-      setCaptchaToken(null);
-      turnstileRef.current?.reset();
+      resetPrimaryWidgets();
     } finally {
       setLoading(false);
     }
   };
 
-  const hasSiteKey = Boolean(env.turnstileSiteKey);
-  const isStartDisabled = loading || (hasSiteKey && !captchaToken);
+  const isStartDisabled = loading || (!scrollToTarget && hasSiteKey && !captchaToken);
 
   return (
     <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-start">
-      {hasSiteKey && (
+      {!scrollToTarget && hasSiteKey && (
         <div className="flex w-full flex-col items-start gap-1.5">
           <Turnstile
             ref={turnstileRef}
             onVerify={(token) => {
-              setCaptchaToken(token);
+              setSharedToken(token);
               setErrorMessage(null);
             }}
-            onExpire={() => setCaptchaToken(null)}
+            onExpire={() => setSharedToken(null)}
+            onError={() => setSharedToken(null)}
+            onStatus={setTurnstileStatus}
           />
-          {!captchaToken && (
-            <p className={cn("text-xs text-slate", hintClassName)}>Tick the box above to start</p>
+          {!captchaToken && (turnstileStatus === "ready" || turnstileStatus === "expired") && (
+            <p className={cn("text-xs text-slate", hintClassName)}>
+              {turnstileStatus === "expired"
+                ? "Security check expired. Please verify again."
+                : "Complete the security check above to start"}
+            </p>
           )}
         </div>
       )}

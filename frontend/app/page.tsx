@@ -41,7 +41,7 @@ const faqs: FaqItem[] = [
   },
   {
     q: "Are my recordings and transcripts private?",
-    a: "Yes. Your recordings, transcripts and reports are visible only to you. Only your latest recording is kept, and you can delete your data at any time.",
+    a: "Yes. Your recordings, transcripts and reports are private to your account and never shared or sold. Our team may view a report only to answer a support request or to improve question and scoring quality. Only your latest recording is kept, and you can delete your data at any time.",
   },
   {
     q: "Can companies use it to screen candidates?",
@@ -158,7 +158,7 @@ export default function LandingPage() {
               An AI interviewer reads your resume and the job description, asks role-specific questions out loud, and
               follows up when an answer is thin. Afterwards you see exactly which lines earned each score.
             </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+            <div id="start" className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
               <StartInterviewButton size="lg" />
               <Link
                 href="/login"
@@ -254,7 +254,7 @@ export default function LandingPage() {
                 {
                   icon: Shield,
                   t: "Private by default",
-                  d: "Recordings and transcripts are visible only to you. Only your latest recording is kept, and you can delete it anytime.",
+                  d: "Recordings and transcripts are private to you and never shared. Our team may view a report only to answer your support request or improve scoring quality. Only your latest recording is kept, and you can delete it anytime.",
                 },
               ].map(({ icon: Icon, t, d }) => (
                 <div key={t} className="flex gap-4">
@@ -269,8 +269,8 @@ export default function LandingPage() {
             <div className="mt-12 flex flex-col gap-4 sm:flex-row sm:items-end">
               <StartInterviewButton
                 size="lg"
+                scrollToTarget="start"
                 className="bg-white text-ink hover:bg-paper"
-                hintClassName="text-white/80"
               />
             </div>
           </div>

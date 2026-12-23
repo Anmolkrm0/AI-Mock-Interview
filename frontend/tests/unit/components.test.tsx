@@ -465,16 +465,49 @@ describe("StartInterviewButton", () => {
 
   afterEach(() => {
     (env as { turnstileSiteKey: string }).turnstileSiteKey = originalTurnstileSiteKey;
+    delete window.turnstile;
   });
 
-  it("is disabled when turnstile site key is set and no token exists, showing hint", async () => {
+  it("is disabled when turnstile site key is set and no token exists, showing loading status", async () => {
     (env as { turnstileSiteKey: string }).turnstileSiteKey = "site-key-123";
     const { StartInterviewButton } = await import("@/components/common/start-interview-button");
     render(<StartInterviewButton />);
 
     const button = screen.getByRole("button", { name: /start an interview/i });
     expect(button).toBeDisabled();
-    expect(screen.getByText("Tick the box above to start")).toBeInTheDocument();
+    expect(screen.getByText("Loading security check…")).toBeInTheDocument();
+  });
+
+  it("shows fallback notice with Try again and Contact us when Turnstile errors", async () => {
+    (env as { turnstileSiteKey: string }).turnstileSiteKey = "site-key-123";
+    let errorCallback: ((code?: string) => void) | undefined;
+    const resetSpy = vi.fn();
+
+    window.turnstile = {
+      render: (
+        _container: HTMLElement,
+        opts: { callback: (t: string) => void; "error-callback"?: (code?: string) => void },
+      ) => {
+        errorCallback = opts["error-callback"];
+        return "widget-err";
+      },
+      reset: resetSpy,
+      remove: vi.fn(),
+    };
+
+    const { StartInterviewButton } = await import("@/components/common/start-interview-button");
+    render(<StartInterviewButton />);
+
+    expect(errorCallback).toBeDefined();
+    errorCallback!("110200");
+
+    expect(
+      await screen.findByText(/We couldn't verify your browser\. Check your connection/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /contact us/i })).toHaveAttribute("href", "/contact");
+
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }));
+    expect(resetSpy).toHaveBeenCalledWith("widget-err");
   });
 
   it("does not navigate and shows error when signInAnonymously returns an error", async () => {
@@ -503,7 +536,7 @@ describe("StartInterviewButton", () => {
 
     await waitFor(() => {
       expect(button).toBeEnabled();
-      expect(screen.queryByText("Tick the box above to start")).not.toBeInTheDocument();
+      expect(screen.queryByText("Loading security check…")).not.toBeInTheDocument();
     });
 
     // Mock anonymous sign in failure

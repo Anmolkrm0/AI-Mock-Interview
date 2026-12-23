@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 
 import { Wordmark } from "@/components/common/site-header-client";
 import { LoadError, WakingNotice } from "@/components/common/states";
-import { Turnstile, type TurnstileRef } from "@/components/common/turnstile";
+import { Turnstile, type TurnstileRef, type TurnstileStatus } from "@/components/common/turnstile";
 import { FileDrop } from "@/components/interview/file-drop";
 import { Button } from "@/components/ui/button";
 import { Notice, Skeleton } from "@/components/ui/feedback";
@@ -61,6 +61,7 @@ export default function ApplyPage() {
   const [resume, setResume] = useState<File | null>(null);
   const [consent, setConsent] = useState(false);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [turnstileStatus, setTurnstileStatus] = useState<TurnstileStatus>("loading");
   const [step, setStep] = useState<Step>("form");
   const [formError, setFormError] = useState<string | null>(null);
   const [alreadyTaken, setAlreadyTaken] = useState(false);
@@ -281,11 +282,18 @@ export default function ApplyPage() {
             </label>
 
             {hasSiteKey && (
-              <Turnstile
-                ref={turnstileRef}
-                onVerify={(t) => setCaptchaToken(t)}
-                onExpire={() => setCaptchaToken(null)}
-              />
+              <div className="space-y-1.5">
+                <Turnstile
+                  ref={turnstileRef}
+                  onVerify={(t) => setCaptchaToken(t)}
+                  onExpire={() => setCaptchaToken(null)}
+                  onError={() => setCaptchaToken(null)}
+                  onStatus={setTurnstileStatus}
+                />
+                {!captchaToken && (turnstileStatus === "ready" || turnstileStatus === "expired") && (
+                  <p className="text-xs text-slate">Tick the box above to enable Start interview</p>
+                )}
+              </div>
             )}
 
             {formError && <Notice tone="error">{formError}</Notice>}

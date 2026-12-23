@@ -43,6 +43,8 @@ describe("form validation", () => {
 
   it("only allows same-site redirects after login", () => {
     expect(safeNextPath("/interview/setup")).toBe("/interview/setup");
+    expect(safeNextPath("/reset-password")).toBe("/reset-password");
+    expect(safeNextPath("/pricing?pack=pro")).toBe("/pricing?pack=pro");
     expect(safeNextPath("https://evil.example")).toBe("/dashboard");
     expect(safeNextPath("//evil.example")).toBe("/dashboard");
     expect(safeNextPath("/\\evil.example")).toBe("/dashboard");
